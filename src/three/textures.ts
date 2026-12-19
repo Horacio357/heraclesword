@@ -945,3 +945,268 @@ export function getVentGrateTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Soft multi-lobe volumetric cloud puff sprite texture for the White Void sky
+ * framing the colossal floating Pyramid monument.
+ */
+export function getCloudTexture(): THREE.CanvasTexture {
+  const cacheKey = 'void:cloud-puff';
+  const cached = textureCache.get(cacheKey);
+  if (cached) return cached;
+
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const puffs = [
+    { x: 0.5, y: 0.52, r: 0.36, a: 0.52 },
+    { x: 0.34, y: 0.56, r: 0.28, a: 0.44 },
+    { x: 0.67, y: 0.55, r: 0.29, a: 0.45 },
+    { x: 0.46, y: 0.41, r: 0.25, a: 0.36 },
+    { x: 0.58, y: 0.44, r: 0.24, a: 0.32 },
+  ];
+
+  for (const p of puffs) {
+    const cx = p.x * size;
+    const cy = p.y * size;
+    const rad = p.r * size;
+    const grad = ctx.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
+    grad.addColorStop(0, `rgba(255,255,255,${p.a})`);
+    grad.addColorStop(0.55, `rgba(232,236,244,${p.a * 0.55})`);
+    grad.addColorStop(1, 'rgba(226,232,240,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  textureCache.set(cacheKey, tex);
+  return tex;
+}
+
+/**
+ * Generates an intricate architectural floor/ceiling medallion for Sector C
+ * featuring an inlaid Square & Compass (Escuadra y Compás), subtle mosaic
+ * geometry, and hidden 3 · 5 · 7 · 9 and J / B ceremonial markings.
+ */
+export function getSacredEmblemTexture(accent = '#c084fc'): THREE.CanvasTexture {
+  const cacheKey = `branchC:sacred-emblem:${accent}`;
+  const cached = textureCache.get(cacheKey);
+  if (cached) return cached;
+
+  const size = 1024;
+  const cx = size / 2;
+  const cy = size / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Subtle dark-violet stone circular medallion base
+  const baseGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, 495);
+  baseGrad.addColorStop(0, 'rgba(30, 22, 46, 0.92)');
+  baseGrad.addColorStop(0.68, 'rgba(22, 16, 36, 0.88)');
+  baseGrad.addColorStop(0.95, 'rgba(18, 13, 28, 0.45)');
+  baseGrad.addColorStop(1, 'rgba(18, 13, 28, 0)');
+  ctx.fillStyle = baseGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 495, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hidden subtle checkered mosaic ring inside inner circle
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 352, 0, Math.PI * 2);
+  ctx.clip();
+  const tile = 32;
+  for (let y = cy - 360; y < cy + 360; y += tile) {
+    for (let x = cx - 360; x < cx + 360; x += tile) {
+      const alt = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 === 0;
+      ctx.fillStyle = alt ? 'rgba(255,255,255,0.032)' : 'rgba(8,6,14,0.22)';
+      ctx.fillRect(x, y, tile, tile);
+    }
+  }
+  ctx.restore();
+
+  // Concentric golden astrolabe rings & degree ticks
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 468, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.36)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 412, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = accent;
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 352, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Degree tick marks around outer band
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    const major = i % 6 === 0;
+    const r0 = major ? 416 : 434;
+    const r1 = 464;
+    ctx.strokeStyle = major ? 'rgba(251, 191, 36, 0.7)' : 'rgba(251, 191, 36, 0.25)';
+    ctx.lineWidth = major ? 3 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  // Hidden cardinal numbers 3 · 5 · 7 · 9 & subtle J / B glyphs in the outer astrolabe band
+  ctx.fillStyle = 'rgba(253, 224, 130, 0.78)';
+  ctx.font = '600 32px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const glyphs: [string, number][] = [
+    ['3', -Math.PI / 2],
+    ['5', 0],
+    ['7', Math.PI / 2],
+    ['9', Math.PI],
+  ];
+  for (const [label, angle] of glyphs) {
+    ctx.fillText(label, cx + Math.cos(angle) * 440, cy + Math.sin(angle) * 440);
+  }
+  ctx.fillStyle = 'rgba(216, 180, 254, 0.52)';
+  ctx.font = '600 26px "JetBrains Mono", monospace';
+  ctx.fillText('J', cx - 382, cy);
+  ctx.fillText('B', cx + 382, cy);
+
+  // Subtle geometric triangle & radiant lines behind the Square & Compass
+  ctx.strokeStyle = 'rgba(192, 132, 252, 0.28)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+    const px = cx + Math.cos(a) * 310;
+    const py = cy + Math.sin(a) * 310;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  // ================= SQUARE (ESCUADRA — lower V pointing down) =================
+  ctx.save();
+  ctx.strokeStyle = '#fbbf24';
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+  ctx.lineWidth = 10;
+  ctx.lineJoin = 'miter';
+
+  // Outer & inner right-angle builder's square rotated 45 deg
+  ctx.beginPath();
+  ctx.moveTo(cx - 210, cy + 48);
+  ctx.lineTo(cx, cy + 258);
+  ctx.lineTo(cx + 210, cy + 48);
+  ctx.lineTo(cx + 178, cy + 16);
+  ctx.lineTo(cx, cy + 194);
+  ctx.lineTo(cx - 178, cy + 16);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Precision ruler markings along the arms of the Square
+  ctx.strokeStyle = 'rgba(255, 245, 200, 0.65)';
+  ctx.lineWidth = 2;
+  for (let step = 1; step <= 8; step++) {
+    const t = step / 9;
+    const lx = cx - 194 * t;
+    const ly = cy + 226 - 194 * t;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx + 10, ly - 10);
+    ctx.stroke();
+
+    const rx = cx + 194 * t;
+    const ry = cy + 226 - 194 * t;
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx - 10, ry - 10);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // ================= COMPASS (COMPÁS — apex at top, two legs opening downward) =================
+  ctx.save();
+  ctx.strokeStyle = '#e4e4e7';
+  ctx.fillStyle = 'rgba(228, 228, 238, 0.18)';
+  ctx.lineWidth = 9;
+  ctx.lineJoin = 'miter';
+
+  // Left leg
+  ctx.beginPath();
+  ctx.moveTo(cx - 14, cy - 232);
+  ctx.lineTo(cx - 196, cy + 166);
+  ctx.lineTo(cx - 166, cy + 150);
+  ctx.lineTo(cx + 2, cy - 198);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Right leg
+  ctx.beginPath();
+  ctx.moveTo(cx + 14, cy - 232);
+  ctx.lineTo(cx + 196, cy + 166);
+  ctx.lineTo(cx + 166, cy + 150);
+  ctx.lineTo(cx - 2, cy - 198);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Graduated arc bar linking the two compass legs
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(cx, cy - 220, 210, Math.PI * 0.34, Math.PI * 0.66);
+  ctx.stroke();
+
+  // Compass hinge pivot circle at apex
+  ctx.fillStyle = '#181326';
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(cx, cy - 238, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(cx, cy - 238, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Center luminous geometric star/eye glyph inside the union
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.82)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy - 10, 48, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(253, 224, 130, 0.9)';
+  ctx.font = '700 44px "JetBrains Mono", serif';
+  ctx.fillText('G', cx, cy - 8);
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  textureCache.set(cacheKey, tex);
+  return tex;
+}
+
+

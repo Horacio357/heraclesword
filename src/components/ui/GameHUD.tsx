@@ -128,12 +128,12 @@ export function GameHUD({
           </div>
         </div>
 
-        {/* Live Geometric Boss Health Bar */}
+        {/* Live Boss Health Bar (Supreme Pyramid or Archangel Monolith) */}
         {hasBoss && (
           <div className="w-64 rounded-lg border border-rose-500/45 bg-zinc-950/88 px-3 py-1.5 shadow-xl backdrop-blur-md sm:w-80">
-            <div className="flex items-center justify-between font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-rose-300">
+            <div className="flex items-center justify-between font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-amber-200">
               <span className="flex items-center gap-1">
-                <Skull className="h-3 w-3 text-rose-400" /> Jefe Monolito
+                <Skull className="h-3 w-3 text-rose-400" /> {state.bossName || 'Arcángel Monolito'}
               </span>
               <span>
                 {state.bossHp} / {state.bossMaxHp}
@@ -141,10 +141,25 @@ export function GameHUD({
             </div>
             <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-rose-600 via-amber-400 to-rose-500 transition-all duration-150"
+                className="h-full rounded-full bg-gradient-to-r from-rose-600 via-amber-400 to-purple-500 transition-all duration-150"
                 style={{ width: `${(state.bossHp / state.bossMaxHp) * 100}%` }}
               />
             </div>
+
+            {state.pyramidCharging > 0.04 && (
+              <div className="mt-1.5">
+                <div className="flex items-center justify-between font-mono text-[9px] font-bold uppercase tracking-wider text-rose-300">
+                  <span>⚡ RAYO CARGANDO — DISPARÁ PARA INTERRUMPIR</span>
+                  <span>{Math.round(state.pyramidCharging * 100)}%</span>
+                </div>
+                <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-rose-950/90">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-rose-500 transition-all duration-75"
+                    style={{ width: `${Math.min(100, state.pyramidCharging * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -259,7 +274,7 @@ export function GameHUD({
           </button>
 
           <span className="hidden rounded bg-zinc-950/75 px-2 py-0.5 font-mono text-[9px] uppercase tracking-widest text-zinc-300 backdrop-blur-sm sm:block">
-            {isMobile ? 'Tocá figuras o FUEGO' : 'Clic · Espacio · Tap'}
+            {isMobile ? 'Tocá Ángeles o FUEGO' : 'Clic · Espacio · Tap'}
           </span>
         </div>
       )}
@@ -293,7 +308,7 @@ export function GameHUD({
                 <div className="mt-0.5 font-mono text-lg font-bold text-amber-400">{state.wave}</div>
               </div>
               <div>
-                <div className="font-mono text-[9px] uppercase text-zinc-400">Derribos</div>
+                <div className="font-mono text-[9px] uppercase text-zinc-400">Ángeles</div>
                 <div className="mt-0.5 font-mono text-lg font-bold text-cyan-400">{state.kills}</div>
               </div>
             </div>

@@ -530,6 +530,116 @@ class SoundEngine {
       osc.stop(now + 0.8);
     });
   }
+
+  /** Rising harmonic tension hum while the Supreme Pyramid charges its beam */
+  public playBeamCharge(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 1.15);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(320, now);
+    filter.frequency.exponentialRampToValueAtTime(1800, now + 1.15);
+    filter.Q.value = 3.2;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.85);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 1.22);
+  }
+
+  /** Heavy energy discharge when the Supreme Pyramid fires its golden-crimson beam */
+  public playBeamFire(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.42);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.48);
+  }
+
+  /** Ethereal golden-violet harmonic chord when the Pyramid Oracle speaks */
+  public playOracleChime(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const notes = [293.66, 440.0, 587.33, 880.0]; // D4, A4, D5, A5 sacred fifths
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.08);
+      gain.gain.setValueAtTime(0.001, now + i * 0.08);
+      gain.gain.linearRampToValueAtTime(0.075, now + i * 0.08 + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 1.35);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(now + i * 0.08);
+      osc.stop(now + i * 0.08 + 1.4);
+    });
+  }
+
+  /** Blinding celestial burst + sub-bass thunder when shooting the Colossal Void Sky Pyramid */
+  public playSkyFlash(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+
+    // Deep resonant monolith sub-thunder
+    const sub = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(92, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.85);
+    sGain.gain.setValueAtTime(0.28, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    sub.connect(sGain);
+    sGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.95);
+
+    // Shimmering high harmonic flash chord
+    [880, 1318.5, 1760].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.03);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.03);
+      gain.gain.linearRampToValueAtTime(0.09, now + idx * 0.03 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(now + idx * 0.03);
+      osc.stop(now + 1.0);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

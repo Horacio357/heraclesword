@@ -65,6 +65,8 @@ interface HUDProps {
   onHoldMove: (dir: -1 | 0 | 1) => void;
   onHoldTurn: (dir: -1 | 0 | 1) => void;
   onLookCenter: () => void;
+  skyLookActive: boolean;
+  onToggleLookSky: () => void;
 }
 
 export function HUD({
@@ -99,6 +101,8 @@ export function HUD({
   onHoldMove,
   onHoldTurn,
   onLookCenter,
+  skyLookActive,
+  onToggleLookSky,
 }: HUDProps) {
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
 
@@ -566,40 +570,54 @@ export function HUD({
             </div>
           )}
 
-          {!isInspecting && !proximityAction && !autoTour && !trainingActive && (
-            <div className="pointer-events-none mb-1 hidden flex-col items-center text-center md:flex">
-              {zone === 'void' && telemetry.progress < 0.65 && (
-                <div className="animate-scroll-hint flex flex-col items-center gap-1 text-zinc-700">
-                  <span className="font-mono text-[11px] font-medium uppercase tracking-[0.26em]">
-                    {isMobile ? 'Deslizá hacia arriba para avanzar' : 'Scroll para avanzar'}
-                  </span>
-                  <ChevronDown className="h-4 w-4 opacity-70" />
-                </div>
-              )}
+          {/* Always-available Sky View Button in White Void */}
+          <div className="pointer-events-none mb-1 flex flex-col items-center gap-2 text-center">
+            {zone === 'void' && !isInspecting && !gameMode && (
+              <button
+                type="button"
+                onClick={onToggleLookSky}
+                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-zinc-900/25 bg-white/88 px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-900 shadow-md backdrop-blur-md transition hover:bg-zinc-900 hover:text-white active:scale-95"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                <span>{skyLookActive ? 'Volver al portal' : 'Mirar al cielo'}</span>
+              </button>
+            )}
 
-              {zone === 'hub' && (
-                <div className="rounded-full border border-white/10 bg-zinc-950/60 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-300 backdrop-blur-md">
-                  {telemetry.progress < 0.72
-                    ? 'Scroll para avanzar hacia la bifurcación'
-                    : branchCUnlocked
-                      ? `${sections.branchA.name} (Izq) · ${sections.branchC.name} (Centro) · ${sections.branchB.name} (Der)`
-                      : 'Arrastrá o usá ← / → para explorar las compuertas'}
-                </div>
-              )}
+            {!isInspecting && !proximityAction && !autoTour && !trainingActive && (
+              <>
+                {zone === 'void' && telemetry.progress < 0.65 && !skyLookActive && (
+                  <div className="animate-scroll-hint hidden flex-col items-center gap-1 text-zinc-700 md:flex">
+                    <span className="font-mono text-[11px] font-medium uppercase tracking-[0.26em]">
+                      {isMobile ? 'Mantené ↑ para avanzar · Arrastrá hacia arriba para mirar al cielo' : 'Scroll para avanzar · Arrastrá hacia arriba para mirar al cielo'}
+                    </span>
+                    <ChevronDown className="h-4 w-4 opacity-70" />
+                  </div>
+                )}
 
-              {(zone === 'branchA' || zone === 'branchB') && (
-                <div className="rounded-full border border-white/10 bg-zinc-950/60 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-300 backdrop-blur-md">
-                  Scroll para recorrer · Clic o [E] en un cuadro para inspeccionar
-                </div>
-              )}
+                {zone === 'hub' && (
+                  <div className="hidden rounded-full border border-white/10 bg-zinc-950/60 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-300 backdrop-blur-md md:block">
+                    {telemetry.progress < 0.72
+                      ? 'Scroll para avanzar · Clic en los cuadros del pasillo o avanzá a la bifurcación'
+                      : branchCUnlocked
+                        ? `${sections.branchA.name} (Izq) · ${sections.branchC.name} (Centro) · ${sections.branchB.name} (Der)`
+                        : 'Arrastrá o usá ← / → para explorar las compuertas'}
+                  </div>
+                )}
 
-              {zone === 'branchC' && (
-                <div className="rounded-full border border-purple-400/25 bg-[#140d24]/75 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-purple-200 backdrop-blur-md">
-                  Acercate al Núcleo y hacé clic o presioná [E] para leer el Manifiesto
-                </div>
-              )}
-            </div>
-          )}
+                {(zone === 'branchA' || zone === 'branchB') && (
+                  <div className="hidden rounded-full border border-white/10 bg-zinc-950/60 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-300 backdrop-blur-md md:block">
+                    Scroll para recorrer · Clic o [E] en un cuadro para inspeccionar
+                  </div>
+                )}
+
+                {zone === 'branchC' && (
+                  <div className="hidden rounded-full border border-purple-400/25 bg-[#140d24]/75 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-amber-200 backdrop-blur-md md:block">
+                    Acercate a la Pirámide de los Tres Anillos y hacé clic o presioná [E] para hablar con el Oráculo
+                  </div>
+                )}
+              </>
+            )}
+          </div>
 
           {/* Bottom-right: Live Minimap (collapsible on narrow phones for unobstructed 3D viewport) */}
           <div className="pointer-events-auto flex flex-col items-end gap-1.5">

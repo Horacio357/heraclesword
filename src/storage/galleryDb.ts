@@ -24,8 +24,11 @@ interface PersistedGalleryPayload {
       | 'galleryImages'
       | 'visible'
       | 'imageUrl'
+      | 'imageBlobKey'
+      | 'isGif'
       | 'videoUrl'
       | 'videoBlobKey'
+      | 'clickBehavior'
       | 'ctaLabel'
       | 'ctaUrl'
     >
@@ -145,6 +148,14 @@ export async function loadGalleryState(): Promise<GalleryContentState> {
         DEFAULT_ARTWORKS.map(async (base) => {
           const ov = stored.artworkOverrides?.[base.id];
           if (!ov) return { ...base };
+          let resolvedImageUrl = ov.imageUrl;
+          if (ov.imageBlobKey) {
+            const imgBlobUrl = await loadMediaBlobUrl(ov.imageBlobKey);
+            if (imgBlobUrl) resolvedImageUrl = imgBlobUrl;
+          } else if (resolvedImageUrl?.startsWith('blob:')) {
+            resolvedImageUrl = undefined;
+          }
+
           let resolvedVideoUrl = ov.videoUrl;
           if (ov.videoBlobKey) {
             const blobUrl = await loadMediaBlobUrl(ov.videoBlobKey);
@@ -163,9 +174,12 @@ export async function loadGalleryState(): Promise<GalleryContentState> {
             tags: ov.tags ?? base.tags,
             galleryImages: ov.galleryImages ?? base.galleryImages,
             visible: ov.visible ?? true,
-            imageUrl: ov.imageUrl ?? base.imageUrl,
+            imageUrl: resolvedImageUrl ?? base.imageUrl,
+            imageBlobKey: ov.imageBlobKey,
+            isGif: ov.isGif ?? base.isGif,
             videoUrl: resolvedVideoUrl ?? base.videoUrl,
             videoBlobKey: ov.videoBlobKey,
+            clickBehavior: ov.clickBehavior ?? base.clickBehavior ?? 'modal',
             ctaLabel: ov.ctaLabel ?? base.ctaLabel,
             ctaUrl: ov.ctaUrl ?? base.ctaUrl,
           };
@@ -211,9 +225,12 @@ export async function saveGalleryState(state: GalleryContentState): Promise<void
       tags: a.tags,
       galleryImages: a.galleryImages,
       visible: a.visible ?? true,
-      imageUrl: a.imageUrl,
+      imageUrl: a.imageUrl?.startsWith('blob:') ? undefined : a.imageUrl,
+      imageBlobKey: a.imageBlobKey,
+      isGif: a.isGif,
       videoUrl: a.videoUrl?.startsWith('blob:') ? undefined : a.videoUrl,
       videoBlobKey: a.videoBlobKey,
+      clickBehavior: a.clickBehavior ?? 'modal',
       ctaLabel: a.ctaLabel,
       ctaUrl: a.ctaUrl,
     };

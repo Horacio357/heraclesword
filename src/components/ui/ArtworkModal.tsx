@@ -218,6 +218,14 @@ export function ArtworkModal({
                   <Film className="h-3 w-3" /> Video
                 </span>
               )}
+              {activeSlide.kind === 'image' &&
+                ((safeSlideIdx === 0 && artwork.isGif) ||
+                  activeSlide.src.startsWith('data:image/gif') ||
+                  /\.gif(\?|#|$)/i.test(activeSlide.src)) && (
+                  <span className="inline-flex items-center gap-1 rounded bg-emerald-950/80 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                    GIF
+                  </span>
+                )}
             </div>
             {hasCarousel && (
               <span className="rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] tracking-widest text-zinc-300">
@@ -285,7 +293,11 @@ export function ArtworkModal({
             {/* Optional Project CTA Link */}
             {artwork.ctaUrl && artwork.ctaUrl.trim().length > 0 && (
               <a
-                href={artwork.ctaUrl}
+                href={
+                  /^(https?:|mailto:|\/)/i.test(artwork.ctaUrl.trim())
+                    ? artwork.ctaUrl.trim()
+                    : `https://${artwork.ctaUrl.trim()}`
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 font-mono text-xs font-medium uppercase tracking-wider text-white transition hover:brightness-110"
@@ -294,7 +306,7 @@ export function ArtworkModal({
                   backgroundColor: `${artwork.accent}26`,
                 }}
               >
-                <span>{artwork.ctaLabel || 'Abrir proyecto'}</span>
+                <span>{artwork.ctaLabel || 'Abrir sitio web'}</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}

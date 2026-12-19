@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type {
+  ArtworkItem,
   EditableBranchId,
   HoverTarget,
   SectionMeta,
@@ -13,6 +14,7 @@ import {
   getHubSignTexture,
 } from '../../../three/textures';
 import { GuillotineDoor } from '../GuillotineDoor';
+import { ArtworkFrame } from '../ArtworkFrame';
 import { AmbientParticles } from '../details/AmbientParticles';
 import {
   FloorVentGrate,
@@ -25,6 +27,9 @@ interface HubZoneProps {
   zone: ZoneId;
   identity: SiteIdentity;
   sections: Record<EditableBranchId, SectionMeta>;
+  artworks: ArtworkItem[];
+  inspectedIds: Set<string>;
+  selectedArtworkId: string | null;
   doorAOpen: boolean;
   doorBOpen: boolean;
   doorCOpen: boolean;
@@ -37,6 +42,7 @@ interface HubZoneProps {
   onActivateDoorA: () => void;
   onActivateDoorB: () => void;
   onActivateDoorC: () => void;
+  onSelectArtwork: (artwork: ArtworkItem) => void;
   onHoverChange: (target: HoverTarget | null) => void;
 }
 
@@ -44,6 +50,9 @@ export function HubZone({
   zone,
   identity,
   sections,
+  artworks,
+  inspectedIds,
+  selectedArtworkId,
   doorAOpen,
   doorBOpen,
   doorCOpen,
@@ -56,8 +65,10 @@ export function HubZone({
   onActivateDoorA,
   onActivateDoorB,
   onActivateDoorC,
+  onSelectArtwork,
   onHoverChange,
 }: HubZoneProps) {
+  const hubArtworks = useMemo(() => artworks.filter((a) => a.zone === 'hub'), [artworks]);
   const accentA = sections.branchA.accent;
   const accentB = sections.branchB.accent;
   const accentC = sections.branchC.accent;
@@ -196,6 +207,20 @@ export function HubZone({
             </mesh>
           ))}
         </group>
+      ))}
+
+      {/* Entry Corridor Exhibition Artworks (between structural ribs at z = -3.9 & -6.9) */}
+      {hubArtworks.map((art) => (
+        <ArtworkFrame
+          key={art.id}
+          artwork={art}
+          isSelected={selectedArtworkId === art.id}
+          isInspected={inspectedIds.has(art.id)}
+          zoneActive={active}
+          enablePointLight={false}
+          onSelect={onSelectArtwork}
+          onHoverChange={onHoverChange}
+        />
       ))}
 
       {/* ===================== BIFURCATION CHAMBER (z = -10.5 to -19.5, width 8.4, height 4.8) ===================== */}

@@ -6,6 +6,8 @@ import type {
   GalleryContentState,
   GameStateSnapshot,
   HoverTarget,
+  OracleMessage,
+  OracleStage,
   PlayerTelemetry,
   ProximityAction,
   SectionMeta,
@@ -29,6 +31,7 @@ import { GameHUD } from './components/ui/GameHUD';
 import { TrainingOverlay } from './components/ui/TrainingOverlay';
 import { ArtworkModal } from './components/ui/ArtworkModal';
 import { CoreModal } from './components/ui/CoreModal';
+import { OracleModal } from './components/ui/OracleModal';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 
 const INITIAL_DOORS: Record<DoorId, boolean> = {
@@ -51,8 +54,11 @@ const INITIAL_GAME_STATE: GameStateSnapshot = {
   maxShield: 3,
   kills: 0,
   targetLocked: false,
+  bossName: 'Arcángel Monolito',
   bossHp: 0,
   bossMaxHp: 0,
+  pyramidCharging: 0,
+  pyramidDefeated: false,
   activePowerUp: null,
   powerUpTimeLeft: 0,
   bannerText: null,
@@ -79,13 +85,25 @@ export default function App() {
   const [inspectingCore, setInspectingCore] = useState(false);
   const [unlockBannerVisible, setUnlockBannerVisible] = useState(false);
 
+  // Sector C Pyramid Oracle state (Cordial 2-path welcome + 3 questions combat / 1 question visit)
+  const [oracleOpen, setOracleOpen] = useState(false);
+  const [oracleStage, setOracleStage] = useState<OracleStage>('welcome');
+  const [oracleVictoryUnlocked, setOracleVictoryUnlocked] = useState(false);
+  const [oracleVisitUsed, setOracleVisitUsed] = useState(false);
+  const [oracleMaxQuestions, setOracleMaxQuestions] = useState(1);
+  const [oracleQuestionsLeft, setOracleQuestionsLeft] = useState(0);
+  const [oracleMessages, setOracleMessages] = useState<OracleMessage[]>([]);
+
   const [gameMode, setGameMode] = useState(false);
   const [gameState, setGameState] = useState<GameStateSnapshot>(INITIAL_GAME_STATE);
   const [hitFlash, setHitFlash] = useState(false);
   const [damageFlash, setDamageFlash] = useState(false);
+  const [skyFlashOpacity, setSkyFlashOpacity] = useState(0);
+  const [skyFlashPulse, setSkyFlashPulse] = useState(0);
 
   const [photoMode, setPhotoMode] = useState(false);
   const [autoTour, setAutoTour] = useState(false);
+  const [skyLookActive, setSkyLookActive] = useState(false);
 
   const [trainingActive, setTrainingActive] = useState(false);
   const [trainingStep, setTrainingStep] = useState<TrainingStepId>('walk');
@@ -117,8 +135,11 @@ export default function App() {
   const pendingTransitionRef = useRef<number | null>(null);
   const hitTimerRef = useRef<number | null>(null);
   const dmgTimerRef = useRef<number | null>(null);
+  const skyFlashTimersRef = useRef<number[]>([]);
+  const lastSkyFlashRef = useRef(0);
   const prevUnlockedRef = useRef(false);
   const inspectedDuringTrainingRef = useRef(false);
+  const oracleGreetedRef = useRef(false);
 
   // Hydrate persistent gallery state & videos from IndexedDB on startup
   useEffect(() => {
@@ -378,17 +399,40 @@ export default function App() {
       setAutoTour(false);
       setHoverTarget(null);
       setInspectingCore(false);
-      setSelectedArtworkId(artwork.id);
       setInspectedIds((prev) => {
         if (prev.has(artwork.id)) return prev;
         const next = new Set(prev);
         next.add(artwork.id);
         return next;
       });
+      soundEngine.playInspect(true);
+
+      const rawUrl = artwork.ctaUrl?.trim() ?? '';
+      const targetUrl =
+        rawUrl.length > 0
+          ? /^(https?:|mailto:|\/)/i.test(rawUrl)
+            ? rawUrl
+            : `https://${rawUrl}`
+          : '';
+      const behavior = artwork.clickBehavior ?? 'modal';
+
+      if (behavior === 'redirect' && targetUrl) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        if (trainingActive && trainingStep === 'inspect') {
+          setPracticeHits(0);
+          setTrainingStep('shoot');
+        }
+        return;
+      }
+
+      if (behavior === 'both' && targetUrl) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      }
+
+      setSelectedArtworkId(artwork.id);
       if (trainingActive && trainingStep === 'inspect') {
         inspectedDuringTrainingRef.current = true;
       }
-      soundEngine.playInspect(true);
     },
     [gameMode, practiceMode, trainingActive, trainingStep]
   );
@@ -402,18 +446,92 @@ export default function App() {
     }
   }, [trainingActive, trainingStep]);
 
+  // Reset sky look tilt when changing zones
+  useEffect(() => {
+    setSkyLookActive(false);
+  }, [zone]);
+
+  // First arrival at Sector C: the Pyramid greets the visitor cordially & offers the 2 paths
+  useEffect(() => {
+    if (zone === 'branchC' && !adminMode && !oracleGreetedRef.current) {
+      oracleGreetedRef.current = true;
+      // Pause combat briefly on very first arrival so the Pyramid can offer both paths
+      if (gameMode) setGameMode(false);
+      setAutoTour(false);
+      const timer = window.setTimeout(() => {
+        soundEngine.playOracleChime();
+        setOracleStage('welcome');
+        setOracleOpen(true);
+      }, 650);
+      return () => window.clearTimeout(timer);
+    }
+  }, [adminMode, gameMode, zone]);
+
   const handleSelectCore = useCallback(() => {
     if (gameMode || practiceMode) return;
     setAutoTour(false);
     setHoverTarget(null);
     setSelectedArtworkId(null);
-    setInspectingCore(true);
-    soundEngine.playInspect(true);
-  }, [gameMode, practiceMode]);
+    setInspectingCore(false);
+    setOracleStage(oracleVictoryUnlocked && oracleQuestionsLeft > 0 ? 'chat' : 'welcome');
+    setOracleOpen(true);
+    soundEngine.playOracleChime();
+  }, [gameMode, oracleQuestionsLeft, oracleVictoryUnlocked, practiceMode]);
 
   const handleCloseCore = useCallback(() => {
     setInspectingCore(false);
     soundEngine.playInspect(false);
+  }, []);
+
+  const handleChooseCombatPath = useCallback(() => {
+    setOracleOpen(false);
+    setInspectingCore(false);
+    setSelectedArtworkId(null);
+    setHoverTarget(null);
+    setAutoTour(false);
+    setTrainingActive(false);
+    setPhotoMode(false);
+    cameraControlRef.current?.resetForZone('branchC', 0.36, 0);
+    setGameMode(true);
+  }, []);
+
+  const handleChooseVisitPath = useCallback(() => {
+    if (oracleVictoryUnlocked) {
+      setOracleStage('chat');
+      return;
+    }
+    if (!oracleVisitUsed) {
+      setOracleMaxQuestions(1);
+      setOracleQuestionsLeft(1);
+      setOracleStage('chat');
+      soundEngine.playOracleChime();
+    }
+  }, [oracleVictoryUnlocked, oracleVisitUsed]);
+
+  const handlePyramidDefeated = useCallback(() => {
+    setGameMode(false);
+    setOracleVictoryUnlocked(true);
+    setOracleMaxQuestions(3);
+    setOracleQuestionsLeft(3);
+    setOracleStage('chat');
+    setOracleOpen(true);
+  }, []);
+
+  const handleConsumeOracleQuestion = useCallback(
+    (userMsg: OracleMessage, oracleMsg: OracleMessage) => {
+      setOracleMessages((prev) => [...prev, userMsg, oracleMsg]);
+      setOracleQuestionsLeft((prev) => Math.max(0, prev - 1));
+      if (!oracleVictoryUnlocked) {
+        setOracleVisitUsed(true);
+      }
+    },
+    [oracleVictoryUnlocked]
+  );
+
+  const handleOpenManifestoFromOracle = useCallback(() => {
+    setOracleOpen(false);
+    setInspectingCore(true);
+    soundEngine.playInspect(true);
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -454,10 +572,14 @@ export default function App() {
         branchB: { ...nextSections.branchB },
         branchC: { ...nextSections.branchC },
       },
-      artworks: prev.artworks.map((a) => ({
-        ...a,
-        accent: a.zone === 'branchA' ? nextSections.branchA.accent : nextSections.branchB.accent,
-      })),
+      artworks: prev.artworks.map((a) => {
+        if (a.zone === 'branchA') return { ...a, accent: nextSections.branchA.accent };
+        if (a.zone === 'branchB') return { ...a, accent: nextSections.branchB.accent };
+        return {
+          ...a,
+          accent: a.position[0] < 0 ? nextSections.branchA.accent : nextSections.branchB.accent,
+        };
+      }),
     }));
   }, []);
 
@@ -485,8 +607,11 @@ export default function App() {
         galleryImages: src.galleryImages,
         visible: src.visible,
         imageUrl: src.imageUrl,
+        imageBlobKey: src.imageBlobKey,
+        isGif: src.isGif,
         videoUrl: src.videoUrl,
         videoBlobKey: src.videoBlobKey,
+        clickBehavior: src.clickBehavior,
         ctaLabel: src.ctaLabel,
         ctaUrl: src.ctaUrl,
         proceduralVariant: src.proceduralVariant,
@@ -697,7 +822,11 @@ export default function App() {
   }, [artworks, selectedArtwork]);
 
   const uiBlocking = Boolean(
-    selectedArtwork || inspectingCore || adminMode || (trainingActive && trainingStep === 'done')
+    selectedArtwork ||
+      inspectingCore ||
+      oracleOpen ||
+      adminMode ||
+      (trainingActive && trainingStep === 'done')
   );
 
   const showWelcomePrompt =
@@ -710,7 +839,8 @@ export default function App() {
     !photoMode &&
     !autoTour &&
     !selectedArtwork &&
-    !inspectingCore;
+    !inspectingCore &&
+    !oracleOpen;
 
   // Contextual [E] / TAP proximity action
   const proximityAction = useMemo<ProximityAction | null>(() => {
@@ -752,35 +882,49 @@ export default function App() {
       }
     }
 
-    if (zone === 'branchA' || zone === 'branchB') {
+    if (zone === 'hub' || zone === 'branchA' || zone === 'branchB') {
       const candidates = artworks.filter((a) => a.zone === zone && a.visible !== false);
       let closest: ArtworkItem | null = null;
-      let minDist = 4.6;
+      let minScore = zone === 'hub' ? 3.8 : 4.6;
+      const lookX = -Math.sin(telemetry.yaw);
+      const lookZ = -Math.cos(telemetry.yaw);
+
       for (const art of candidates) {
         const dx = art.position[0] - telemetry.x;
         const dz = art.position[2] - telemetry.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < minDist) {
-          minDist = dist;
+        if (dist > (zone === 'hub' ? 3.8 : 4.6)) continue;
+
+        let score = dist;
+        if (zone === 'hub' && dist > 0.01) {
+          const alignment = (dx * lookX + dz * lookZ) / dist;
+          if (alignment < 0.05) continue;
+          score = dist - alignment * 0.85;
+        }
+
+        if (score < minScore) {
+          minScore = score;
           closest = art;
         }
       }
       if (closest) {
         const target = closest;
+        const hasLink = Boolean(target.ctaUrl && target.ctaUrl.trim().length > 0);
+        const isRedirect = target.clickBehavior === 'redirect' && hasLink;
         return {
           keyHint: 'E',
-          label: `Inspeccionar: ${target.title}`,
-          accent: sections[zone].accent,
+          label: isRedirect ? `Abrir web: ${target.title}` : `Inspeccionar: ${target.title}`,
+          accent: zone === 'hub' ? target.accent : sections[zone].accent,
           execute: () => handleSelectArtwork(target),
         };
       }
     }
 
-    if (zone === 'branchC' && telemetry.progress > 0.35) {
+    if (zone === 'branchC' && telemetry.progress > 0.25) {
       return {
         keyHint: 'E',
-        label: `Inspeccionar: ${identity.coreTitle}`,
-        accent: sections.branchC.accent,
+        label: 'Hablar con el Oráculo de la Pirámide',
+        accent: '#fbbf24',
         execute: handleSelectCore,
       };
     }
@@ -845,6 +989,36 @@ export default function App() {
     dmgTimerRef.current = window.setTimeout(() => setDamageFlash(false), 320);
   }, [triggerHaptic]);
 
+  useEffect(() => {
+    return () => {
+      skyFlashTimersRef.current.forEach((t) => window.clearTimeout(t));
+      skyFlashTimersRef.current = [];
+    };
+  }, []);
+
+  const handleSkyPyramidHit = useCallback(() => {
+    const now = performance.now();
+    if (now - lastSkyFlashRef.current < 260) return;
+    lastSkyFlashRef.current = now;
+
+    skyFlashTimersRef.current.forEach((t) => window.clearTimeout(t));
+    skyFlashTimersRef.current = [];
+
+    soundEngine.playSkyFlash();
+    triggerHaptic([35, 45, 70]);
+    cameraControlRef.current?.triggerRecoil(1.4);
+    cameraControlRef.current?.triggerDoorRumble();
+    setSkyFlashPulse((n) => n + 1);
+
+    // Double-strobe blinding white light flash across the whole screen
+    setSkyFlashOpacity(0.96);
+    skyFlashTimersRef.current.push(
+      window.setTimeout(() => setSkyFlashOpacity(0.38), 110),
+      window.setTimeout(() => setSkyFlashOpacity(1.0), 190),
+      window.setTimeout(() => setSkyFlashOpacity(0), 330)
+    );
+  }, [triggerHaptic]);
+
   // Global [H] Photo Mode + [E]/[Enter] proximity + [Space] Fire / [ESC] Exit in Combat/Practice
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -901,7 +1075,19 @@ export default function App() {
   }, []);
 
   const handleLookCenter = useCallback(() => {
+    setSkyLookActive(false);
     cameraControlRef.current?.setLateralYaw(0);
+    cameraControlRef.current?.setLookPitch(0);
+  }, []);
+
+  const handleToggleLookSky = useCallback(() => {
+    setAutoTour(false);
+    setSkyLookActive((prev) => {
+      const next = !prev;
+      cameraControlRef.current?.setLateralYaw(0);
+      cameraControlRef.current?.setLookPitch(next ? 0.86 : 0);
+      return next;
+    });
   }, []);
 
   // Dedicated Full-Screen Admin CMS View (#admin)
@@ -936,12 +1122,13 @@ export default function App() {
         isMobile={device.isMobile}
         maxDpr={device.maxDpr}
         selectedArtwork={selectedArtwork}
-        inspectingCore={inspectingCore}
+        inspectingCore={inspectingCore || oracleOpen}
         uiBlocking={uiBlocking}
         autoTour={autoTour}
         gameMode={gameMode}
         practiceMode={practiceMode}
         gameDifficulty={identity.gameDifficulty}
+        skyFlashPulse={skyFlashPulse}
         cameraControlRef={cameraControlRef}
         gameControlRef={gameControlRef}
         onReachVoidDoor={handleReachVoidDoor}
@@ -958,6 +1145,8 @@ export default function App() {
         onUserInterruptTour={handleUserInterruptTour}
         onGameStateChange={setGameState}
         onPracticeProgress={handlePracticeProgress}
+        onPyramidDefeated={handlePyramidDefeated}
+        onSkyPyramidHit={handleSkyPyramidHit}
         onGameHitMarker={handleGameHitMarker}
         onGameDamageFlash={handleGameDamageFlash}
       />
@@ -973,7 +1162,7 @@ export default function App() {
         unlockBannerVisible={unlockBannerVisible}
         hoverTarget={hoverTarget}
         proximityAction={gameMode || practiceMode ? null : proximityAction}
-        isInspecting={Boolean(selectedArtwork || inspectingCore)}
+        isInspecting={Boolean(selectedArtwork || inspectingCore || oracleOpen)}
         gameMode={gameMode}
         practiceMode={practiceMode}
         showGameButton={identity.showGameButton}
@@ -993,6 +1182,7 @@ export default function App() {
           setGameMode(false);
           setAutoTour(false);
           setTrainingActive(false);
+          setOracleOpen(false);
           openAdmin();
         }}
         onJumpZone={(z) => {
@@ -1002,6 +1192,8 @@ export default function App() {
         onHoldMove={handleHoldMove}
         onHoldTurn={handleHoldTurn}
         onLookCenter={handleLookCenter}
+        skyLookActive={skyLookActive}
+        onToggleLookSky={handleToggleLookSky}
       />
 
       {!photoMode && (
@@ -1046,7 +1238,33 @@ export default function App() {
         onSelectArtwork={handleSelectArtwork}
       />
 
+      <OracleModal
+        open={oracleOpen}
+        stage={oracleStage}
+        identity={identity}
+        questionsLeft={oracleQuestionsLeft}
+        maxQuestions={oracleMaxQuestions}
+        victoryUnlocked={oracleVictoryUnlocked}
+        visitUsed={oracleVisitUsed}
+        messages={oracleMessages}
+        onChooseCombatPath={handleChooseCombatPath}
+        onChooseVisitPath={handleChooseVisitPath}
+        onConsumeQuestion={handleConsumeOracleQuestion}
+        onOpenManifesto={handleOpenManifestoFromOracle}
+        onClose={() => setOracleOpen(false)}
+      />
+
       <CoreModal open={inspectingCore} identity={identity} onClose={handleCloseCore} />
+
+      {/* Blinding white light flash overlay when shooting the Colossal Sky Pyramid */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-50 bg-white transition-opacity"
+        style={{
+          opacity: skyFlashOpacity,
+          transitionDuration: skyFlashOpacity > 0.8 ? '65ms' : '540ms',
+        }}
+      />
     </main>
   );
 }

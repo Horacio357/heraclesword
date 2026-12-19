@@ -6,6 +6,7 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Film,
@@ -25,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  ArtworkClickBehavior,
   ArtworkItem,
   EditableBranchId,
   GalleryContentState,
@@ -52,13 +54,22 @@ interface AdminDashboardProps {
   onExitAdmin: (jumpZone?: 'void' | 'hub' | 'branchA' | 'branchB' | 'branchC') => void;
 }
 
-type AdminSectionTab = 'overview' | 'identity' | 'branchA' | 'branchB' | 'branchC';
+type AdminSectionTab = 'overview' | 'identity' | 'hub' | 'branchA' | 'branchB' | 'branchC';
 
 const COLOR_PRESETS: Record<EditableBranchId, string[]> = {
   branchA: ['#ff6a2b', '#ef4444', '#f59e0b', '#fb7185', '#ea580c'],
   branchB: ['#00d4ff', '#38bdf8', '#2dd4bf', '#60a5fa', '#a5f3fc'],
   branchC: ['#c084fc', '#fbbf24', '#a855f7', '#ec4899', '#34d399'],
 };
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Error leyendo archivo'));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(file);
+  });
+}
 
 function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -124,9 +135,9 @@ export function AdminDashboard({
     void estimateStorageUsage().then(setStorage);
   }, [content]);
 
-  // Select first artwork of branch when switching between branchA & branchB tabs
+  // Select first artwork of zone when switching between hub, branchA & branchB tabs
   useEffect(() => {
-    if (tab === 'branchA' || tab === 'branchB') {
+    if (tab === 'hub' || tab === 'branchA' || tab === 'branchB') {
       const inTab = artworks.some((a) => a.zone === tab && a.id === editingArtId);
       if (!inTab) {
         const first = artworks.find((a) => a.zone === tab);
@@ -199,7 +210,7 @@ export function AdminDashboard({
   }
 
   const branchTabArtworks =
-    tab === 'branchA' || tab === 'branchB'
+    tab === 'hub' || tab === 'branchA' || tab === 'branchB'
       ? artworks.filter((a) => a.zone === tab)
       : [];
 
@@ -210,6 +221,9 @@ export function AdminDashboard({
     if (!activeArt) return;
     setStatusMsg('Guardando archivo en IndexedDB...');
     try {
+      const lowerName = file.name.toLowerCase();
+      const isGifFile = file.type === 'image/gif' || lowerName.endsWith('.gif');
+
       if (file.type.startsWith('video/')) {
         const blobKey = `video_${activeArt.id}_${Date.now()}`;
         await saveMediaBlob(blobKey, file);
@@ -219,19 +233,43 @@ export function AdminDashboard({
         }
         onUpdateArtwork(activeArt.id, { videoUrl: blobUrl, videoBlobKey: blobKey });
         setStatusMsg(`Video "${file.name}" guardado en IndexedDB y activo en 3D.`);
+      } else if (isGifFile) {
+        // Store raw animated GIF Blob in IndexedDB so animation frames stay 100% intact
+        const blobKey = `gif_${activeArt.id}_${Date.now()}`;
+        await saveMediaBlob(blobKey, file);
+        const blobUrl = URL.createObjectURL(file);
+        if (activeArt.imageBlobKey) {
+          await deleteMediaBlob(activeArt.imageBlobKey);
+        }
+        if (activeArt.videoBlobKey) {
+          await deleteMediaBlob(activeArt.videoBlobKey);
+        }
+        onUpdateArtwork(activeArt.id, {
+          imageUrl: blobUrl,
+          imageBlobKey: blobKey,
+          isGif: true,
+          videoUrl: undefined,
+          videoBlobKey: undefined,
+        });
+        setStatusMsg(`GIF animado "${file.name}" guardado en IndexedDB y activo en 3D.`);
       } else if (file.type.startsWith('image/')) {
         const dataUrl = await compressImageFile(file);
+        if (activeArt.imageBlobKey) {
+          await deleteMediaBlob(activeArt.imageBlobKey);
+        }
         if (activeArt.videoBlobKey) {
           await deleteMediaBlob(activeArt.videoBlobKey);
         }
         onUpdateArtwork(activeArt.id, {
           imageUrl: dataUrl,
+          imageBlobKey: undefined,
+          isGif: false,
           videoUrl: undefined,
           videoBlobKey: undefined,
         });
         setStatusMsg(`Imagen "${file.name}" optimizada y guardada en IndexedDB.`);
       } else {
-        setStatusMsg('Formato no soportado. Usá .jpg, .png, .webp, .mp4 o .webm.');
+        setStatusMsg('Formato no soportado. Usá .jpg, .png, .webp, .gif, .mp4 o .webm.');
       }
       void estimateStorageUsage().then(setStorage);
     } catch {
@@ -241,21 +279,23 @@ export function AdminDashboard({
 
   const handleAddGalleryImages = async (files: FileList) => {
     if (!activeArt || files.length === 0) return;
-    setStatusMsg('Optimizando fotos para la galería...');
+    setStatusMsg('Optimizando fotos/GIFs para la galería...');
     try {
       const added: string[] = [];
       for (const f of Array.from(files)) {
-        if (f.type.startsWith('image/')) {
+        if (f.type === 'image/gif' || f.name.toLowerCase().endsWith('.gif')) {
+          added.push(await readFileAsDataUrl(f));
+        } else if (f.type.startsWith('image/')) {
           added.push(await compressImageFile(f));
         }
       }
       if (added.length > 0) {
         const nextGallery = [...(activeArt.galleryImages ?? []), ...added];
         onUpdateArtwork(activeArt.id, { galleryImages: nextGallery });
-        setStatusMsg(`Se agregaron ${added.length} foto(s) al carrusel de "${activeArt.title}".`);
+        setStatusMsg(`Se agregaron ${added.length} archivo(s) al carrusel de "${activeArt.title}".`);
         void estimateStorageUsage().then(setStorage);
       } else {
-        setStatusMsg('Seleccioná archivos de imagen (.jpg, .png, .webp).');
+        setStatusMsg('Seleccioná archivos de imagen o GIF (.jpg, .png, .webp, .gif).');
       }
     } catch {
       setStatusMsg('Error procesando las imágenes de la galería.');
@@ -269,11 +309,13 @@ export function AdminDashboard({
     if (f) void handleMediaFile(f);
   };
 
-  const buildExportJson = () =>
-    JSON.stringify(
+  const buildExportJson = () => {
+    const { oracleApiKey: _omitKey, ...safeIdentity } = identity;
+    void _omitKey;
+    return JSON.stringify(
       {
-        version: 3,
-        identity,
+        version: 4,
+        identity: safeIdentity,
         sections,
         artworks: artworks.map(
           ({
@@ -288,7 +330,9 @@ export function AdminDashboard({
             galleryImages,
             visible,
             imageUrl,
+            isGif,
             videoUrl,
+            clickBehavior,
             ctaLabel,
             ctaUrl,
           }) => ({
@@ -302,8 +346,10 @@ export function AdminDashboard({
             tags,
             galleryImages,
             visible: visible ?? true,
-            imageUrl,
+            imageUrl: imageUrl?.startsWith('blob:') ? '/artworks/anim.gif' : imageUrl,
+            isGif,
             videoUrl: videoUrl?.startsWith('blob:') ? '/artworks/video.mp4' : videoUrl,
+            clickBehavior: clickBehavior ?? 'modal',
             ctaLabel,
             ctaUrl,
           })
@@ -312,6 +358,7 @@ export function AdminDashboard({
       null,
       2
     );
+  };
 
   const handleCopyJson = () => {
     void navigator.clipboard.writeText(buildExportJson());
@@ -347,7 +394,9 @@ export function AdminDashboard({
               galleryImages: match.galleryImages ?? base.galleryImages,
               visible: match.visible ?? true,
               imageUrl: match.imageUrl,
+              isGif: match.isGif,
               videoUrl: match.videoUrl,
+              clickBehavior: match.clickBehavior ?? base.clickBehavior ?? 'modal',
               ctaLabel: match.ctaLabel ?? base.ctaLabel,
               ctaUrl: match.ctaUrl ?? base.ctaUrl,
             }
@@ -373,7 +422,8 @@ export function AdminDashboard({
 
   const navItems: { id: AdminSectionTab; label: string; dot?: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Resumen', icon: <LayoutDashboard className="h-4 w-4" /> },
-    { id: 'identity', label: 'Portada & Hub', icon: <Shield className="h-4 w-4" /> },
+    { id: 'identity', label: 'Portada & Config', icon: <Shield className="h-4 w-4" /> },
+    { id: 'hub', label: 'Pasillo · Entrada', dot: '#e4e4e7', icon: <Layers className="h-4 w-4" /> },
     { id: 'branchA', label: `Rama A · ${sections.branchA.name}`, dot: sections.branchA.accent, icon: <Layers className="h-4 w-4" /> },
     { id: 'branchB', label: `Rama B · ${sections.branchB.name}`, dot: sections.branchB.accent, icon: <Layers className="h-4 w-4" /> },
     { id: 'branchC', label: `Rama C · ${sections.branchC.name}`, dot: sections.branchC.accent, icon: <Sparkles className="h-4 w-4" /> },
@@ -474,7 +524,7 @@ export function AdminDashboard({
               </div>
 
               {/* Section summary cards */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 <div className="rounded-xl border border-white/10 bg-zinc-900/60 p-4">
                   <div className="font-mono text-[10px] uppercase tracking-widest text-zinc-400">
                     Sector 00 · Portada
@@ -491,6 +541,32 @@ export function AdminDashboard({
                     Editar portada →
                   </button>
                 </div>
+
+                {(() => {
+                  const list = artworks.filter((a) => a.zone === 'hub');
+                  const visibleCount = list.filter((a) => a.visible !== false).length;
+                  return (
+                    <div className="rounded-xl border border-white/10 bg-zinc-900/60 p-4">
+                      <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-zinc-400">
+                        <span className="h-2 w-2 rounded-full bg-zinc-200" />
+                        Hub · Entrada
+                      </div>
+                      <div className="mt-2 font-mono text-base font-semibold text-white">
+                        Pasillo Principal
+                      </div>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        {visibleCount} de {list.length} cuadros visibles
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTab('hub')}
+                        className="mt-3 font-mono text-[11px] uppercase text-zinc-200 hover:underline"
+                      >
+                        Nutrir pasillo →
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {(['branchA', 'branchB'] as const).map((bId) => {
                   const list = artworks.filter((a) => a.zone === bId);
@@ -813,16 +889,20 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* ================= TAB 3 & 4: BRANCH A & BRANCH B ================= */}
-          {(tab === 'branchA' || tab === 'branchB') && (
+          {/* ================= TAB 3, 4 & 5: HUB ENTRY CORRIDOR, BRANCH A & BRANCH B ================= */}
+          {(tab === 'hub' || tab === 'branchA' || tab === 'branchB') && (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="font-sans text-2xl font-semibold text-white">
-                    {tab === 'branchA' ? 'Rama A' : 'Rama B'} — {sections[tab].name}
+                    {tab === 'hub'
+                      ? 'Pasillo de Entrada — Hub Central'
+                      : `${tab === 'branchA' ? 'Rama A' : 'Rama B'} — ${sections[tab].name}`}
                   </h1>
                   <p className="mt-1 text-sm text-zinc-400">
-                    Editá la identidad de esta ala y nutrí cada cuadro con imágenes, videos, textos y links.
+                    {tab === 'hub'
+                      ? 'Los 4 cuadros ubicados en las paredes del pasillo principal. Soportan imágenes, GIFs animados, videos y redirección web o ficha interactiva.'
+                      : 'Editá la identidad de esta ala y nutrí cada cuadro con imágenes, GIFs, videos, textos y links.'}
                   </p>
                 </div>
                 <button
@@ -830,69 +910,82 @@ export function AdminDashboard({
                   onClick={() => onExitAdmin(tab)}
                   className="rounded-lg border border-white/20 bg-white/10 px-4 py-2 font-mono text-xs uppercase tracking-wider text-white hover:bg-white/20"
                 >
-                  Ver esta rama en 3D →
+                  {tab === 'hub' ? 'Ver pasillo en 3D →' : 'Ver esta rama en 3D →'}
                 </button>
               </div>
 
-              {/* Section Metadata Bar */}
-              <div className="grid grid-cols-1 gap-4 rounded-xl border border-white/10 bg-zinc-900/60 p-5 md:grid-cols-3">
-                <div>
-                  <label className="mb-1.5 block font-mono text-[11px] uppercase text-zinc-400">
-                    Nombre de la Sección
-                  </label>
-                  <input
-                    type="text"
-                    value={sections[tab].name}
-                    onChange={(e) => onUpdateSection(tab, { name: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block font-mono text-[11px] uppercase text-zinc-400">
-                    Subtítulo / Descripción breve
-                  </label>
-                  <input
-                    type="text"
-                    value={sections[tab].subtitle}
-                    onChange={(e) => onUpdateSection(tab, { subtitle: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block font-mono text-[11px] uppercase text-zinc-400">
-                    Color de Acento Lumínico
-                  </label>
-                  <div className="flex items-center gap-2">
+              {/* Section Metadata Bar (only for Rama A & Rama B) */}
+              {tab !== 'hub' && (
+                <div className="grid grid-cols-1 gap-4 rounded-xl border border-white/10 bg-zinc-900/60 p-5 md:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block font-mono text-[11px] uppercase text-zinc-400">
+                      Nombre de la Sección
+                    </label>
                     <input
-                      type="color"
-                      value={sections[tab].accent}
-                      onChange={(e) => onUpdateSection(tab, { accent: e.target.value })}
-                      className="h-9 w-11 cursor-pointer rounded border border-white/15 bg-transparent"
+                      type="text"
+                      value={sections[tab].name}
+                      onChange={(e) => onUpdateSection(tab, { name: e.target.value })}
+                      className={inputClass}
                     />
-                    <div className="flex gap-1.5">
-                      {COLOR_PRESETS[tab].map((hex) => (
-                        <button
-                          key={hex}
-                          type="button"
-                          onClick={() => onUpdateSection(tab, { accent: hex })}
-                          className="h-6 w-6 rounded-full border border-white/25 transition hover:scale-110"
-                          style={{ backgroundColor: hex }}
-                          aria-label={`Elegir color ${hex}`}
-                        />
-                      ))}
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block font-mono text-[11px] uppercase text-zinc-400">
+                      Subtítulo / Descripción breve
+                    </label>
+                    <input
+                      type="text"
+                      value={sections[tab].subtitle}
+                      onChange={(e) => onUpdateSection(tab, { subtitle: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block font-mono text-[11px] uppercase text-zinc-400">
+                      Color de Acento Lumínico
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={sections[tab].accent}
+                        onChange={(e) => onUpdateSection(tab, { accent: e.target.value })}
+                        className="h-9 w-11 cursor-pointer rounded border border-white/15 bg-transparent"
+                      />
+                      <div className="flex gap-1.5">
+                        {COLOR_PRESETS[tab].map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => onUpdateSection(tab, { accent: hex })}
+                            className="h-6 w-6 rounded-full border border-white/25 transition hover:scale-110"
+                            style={{ backgroundColor: hex }}
+                            aria-label={`Elegir color ${hex}`}
+                          />
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* Visual Artwork Cards Grid (Reorder + Visibility + Select) */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div
+                className={`grid grid-cols-1 gap-3 ${
+                  tab === 'hub' ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+                }`}
+              >
                 {branchTabArtworks.map((art, idx) => {
                   const selected = activeArt?.id === art.id;
                   const isHidden = art.visible === false;
+                  const accentColor = tab === 'hub' ? art.accent : sections[tab].accent;
                   const thumb =
                     art.imageUrl ||
-                    getProceduralArtDataUrl(art.proceduralVariant, art.code, art.title, sections[tab].accent);
+                    getProceduralArtDataUrl(art.proceduralVariant, art.code, art.title, accentColor);
+                  const isGifCard =
+                    Boolean(art.isGif) ||
+                    Boolean(art.imageUrl && /\.gif(\?|#|$)/i.test(art.imageUrl));
+                  const isDirectWeb =
+                    (art.clickBehavior === 'redirect' || art.clickBehavior === 'both') &&
+                    Boolean(art.ctaUrl?.trim());
 
                   return (
                     <div
@@ -918,13 +1011,27 @@ export function AdminDashboard({
                           <img src={thumb} alt={art.title} className="h-full w-full object-cover" />
                         )}
                         <span className="absolute left-2 top-2 rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] text-zinc-200">
-                          POS 0{idx + 1}
+                          {tab === 'hub'
+                            ? `${idx % 2 === 0 ? 'IZQ' : 'DER'} 0${Math.floor(idx / 2) + 1}`
+                            : `POS 0${idx + 1}`}
                         </span>
-                        {art.videoUrl && (
-                          <span className="absolute right-2 top-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[9px] uppercase text-amber-300">
-                            VIDEO
-                          </span>
-                        )}
+                        <div className="absolute right-2 top-2 flex items-center gap-1">
+                          {art.videoUrl && (
+                            <span className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-[9px] uppercase text-amber-300">
+                              VIDEO
+                            </span>
+                          )}
+                          {!art.videoUrl && isGifCard && (
+                            <span className="rounded bg-emerald-950/90 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-emerald-300">
+                              GIF
+                            </span>
+                          )}
+                          {isDirectWeb && (
+                            <span className="rounded bg-cyan-950/90 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-cyan-300">
+                              WEB ↗
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="p-3">
@@ -989,21 +1096,22 @@ export function AdminDashboard({
                     >
                       <Upload className="mx-auto h-6 w-6 text-zinc-400" />
                       <p className="mt-2 font-mono text-xs text-zinc-200">
-                        Arrastrá imagen o video (.mp4 / .webm)
+                        Arrastrá imagen, GIF animado o video (.mp4 / .webm)
                       </p>
                       <p className="mt-1 text-[11px] text-zinc-500">
-                        Guardado persistente en IndexedDB
+                        Guardado persistente en IndexedDB (animación GIF intacta)
                       </p>
                       <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                         <label className="cursor-pointer rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-white hover:bg-white/20">
                           Subir archivo
                           <input
                             type="file"
-                            accept="image/*,video/mp4,video/webm"
+                            accept="image/*,image/gif,video/mp4,video/webm"
                             className="hidden"
                             onChange={(e) => {
                               const f = e.target.files?.[0];
                               if (f) void handleMediaFile(f);
+                              e.target.value = '';
                             }}
                           />
                         </label>
@@ -1011,11 +1119,16 @@ export function AdminDashboard({
                           <button
                             type="button"
                             onClick={async () => {
+                              if (activeArt.imageBlobKey) {
+                                await deleteMediaBlob(activeArt.imageBlobKey);
+                              }
                               if (activeArt.videoBlobKey) {
                                 await deleteMediaBlob(activeArt.videoBlobKey);
                               }
                               onUpdateArtwork(activeArt.id, {
                                 imageUrl: undefined,
+                                imageBlobKey: undefined,
+                                isGif: false,
                                 videoUrl: undefined,
                                 videoBlobKey: undefined,
                               });
@@ -1031,19 +1144,26 @@ export function AdminDashboard({
 
                     <div>
                       <label className="mb-1 flex items-center gap-1.5 font-mono text-[10px] uppercase text-zinc-400">
-                        <ImageIcon className="h-3.5 w-3.5" /> URL Imagen externa/pública
+                        <ImageIcon className="h-3.5 w-3.5" /> URL Imagen o GIF externo/público
                       </label>
                       <input
                         type="text"
                         value={
                           activeArt.imageUrl?.startsWith('data:')
                             ? '[Imagen almacenada en IndexedDB]'
-                            : activeArt.imageUrl ?? ''
+                            : activeArt.imageUrl?.startsWith('blob:')
+                              ? '[GIF animado almacenado en IndexedDB]'
+                              : activeArt.imageUrl ?? ''
                         }
-                        onChange={(e) =>
-                          onUpdateArtwork(activeArt.id, { imageUrl: e.target.value || undefined })
-                        }
-                        placeholder="/artworks/proyecto.jpg o https://..."
+                        onChange={(e) => {
+                          const val = e.target.value || undefined;
+                          onUpdateArtwork(activeArt.id, {
+                            imageUrl: val,
+                            imageBlobKey: undefined,
+                            isGif: Boolean(val && /\.gif(\?|#|$)/i.test(val)),
+                          });
+                        }}
+                        placeholder="/artworks/anim.gif o https://..."
                         className={inputClass}
                       />
                     </div>
@@ -1208,6 +1328,51 @@ export function AdminDashboard({
                       />
                     </div>
 
+                    {/* Configurable Click Action */}
+                    <div className="rounded-lg border border-white/10 bg-zinc-950/60 p-3">
+                      <label className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-cyan-300">
+                        <ExternalLink className="h-3.5 w-3.5" /> Acción al hacer clic en la obra
+                      </label>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {(
+                          [
+                            {
+                              id: 'modal',
+                              label: 'Abrir Ficha',
+                              desc: 'Texto, fotos, GIF/video y botón',
+                            },
+                            {
+                              id: 'redirect',
+                              label: 'Ir a Web ↗',
+                              desc: 'Redirecciona directo a la URL',
+                            },
+                            {
+                              id: 'both',
+                              label: 'Web ↗ + Ficha',
+                              desc: 'Abre la web y deja la ficha',
+                            },
+                          ] as { id: ArtworkClickBehavior; label: string; desc: string }[]
+                        ).map((opt) => {
+                          const selected = (activeArt.clickBehavior ?? 'modal') === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onUpdateArtwork(activeArt.id, { clickBehavior: opt.id })}
+                              className={`rounded-lg border px-2.5 py-2 text-left transition ${
+                                selected
+                                  ? 'border-cyan-400/70 bg-cyan-500/20 text-white'
+                                  : 'border-white/10 bg-zinc-900/70 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                              }`}
+                            >
+                              <div className="font-mono text-[11px] font-semibold">{opt.label}</div>
+                              <div className="mt-0.5 text-[10px] opacity-75">{opt.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-400">
@@ -1217,19 +1382,19 @@ export function AdminDashboard({
                           type="text"
                           value={activeArt.ctaLabel ?? ''}
                           onChange={(e) => onUpdateArtwork(activeArt.id, { ctaLabel: e.target.value })}
-                          placeholder="Ver demo / Proyecto"
+                          placeholder="Ver demo / Ir a web"
                           className={inputClass}
                         />
                       </div>
                       <div>
                         <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-400">
-                          URL del Botón (opcional)
+                          URL Web Destino (redirección / botón)
                         </label>
                         <input
                           type="url"
                           value={activeArt.ctaUrl ?? ''}
                           onChange={(e) => onUpdateArtwork(activeArt.id, { ctaUrl: e.target.value })}
-                          placeholder="https://..."
+                          placeholder="https://tusitio.com"
                           className={inputClass}
                         />
                       </div>
@@ -1426,6 +1591,49 @@ export function AdminDashboard({
                       </div>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              {/* AI Pyramid Oracle Configuration */}
+              <div className="space-y-4 rounded-xl border border-amber-400/25 bg-zinc-900/60 p-5">
+                <div>
+                  <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-widest text-amber-300">
+                    <Sparkles className="h-4 w-4" /> Oráculo IA de la Pirámide (Gemini)
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Al entrar al Sector C la Pirámide ofrece 2 caminos: combate (3 preguntas) o
+                    visita (1 pregunta). En producción (Netlify) usá la variable de entorno segura{' '}
+                    <code className="rounded bg-white/10 px-1 py-0.5 text-amber-200">
+                      GEMINI_API_KEY
+                    </code>
+                    . Para pruebas locales sin Netlify podés pegar tu key abajo.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-400">
+                    Personalidad / Prompt del Oráculo
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={identity.oracleSystemPrompt ?? ''}
+                    onChange={(e) => onUpdateIdentity({ oracleSystemPrompt: e.target.value })}
+                    placeholder="Eres la Pirámide Suprema de los Tres Anillos..."
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-mono text-[10px] uppercase text-zinc-400">
+                    Gemini API Key opcional (solo para pruebas locales; en Netlify usá env var GEMINI_API_KEY)
+                  </label>
+                  <input
+                    type="password"
+                    value={identity.oracleApiKey ?? ''}
+                    onChange={(e) => onUpdateIdentity({ oracleApiKey: e.target.value })}
+                    placeholder="AIza... (opcional — sin key funciona el Oráculo simbólico local)"
+                    className={inputClass}
+                  />
                 </div>
               </div>
             </div>

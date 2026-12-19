@@ -6,9 +6,11 @@ import {
   getConcreteBumpTexture,
   getConcreteRoughnessTexture,
   getConcreteTexture,
+  getSacredEmblemTexture,
 } from '../../../three/textures';
 import { soundEngine } from '../../../audio/soundEngine';
 import { AmbientParticles } from '../details/AmbientParticles';
+import { PyramidMonument } from '../details/PyramidMonument';
 import {
   FloorVentGrate,
   OverheadConduit,
@@ -23,6 +25,8 @@ interface BranchCZoneProps {
   active: boolean;
   isMobile: boolean;
   isInspectingCore: boolean;
+  /** True while the Supreme Pyramid Boss is actively battling inside Sector C */
+  pyramidBossActive: boolean;
   onSelectCore: () => void;
   onHoverChange: (target: HoverTarget | null) => void;
 }
@@ -34,15 +38,13 @@ export function BranchCZone({
   active,
   isMobile,
   isInspectingCore,
+  pyramidBossActive,
   onSelectCore,
   onHoverChange,
 }: BranchCZoneProps) {
   const accent = sectionMeta.accent || '#c084fc';
-  const coreGroupRef = useRef<THREE.Group>(null);
-  const outerRingRef = useRef<THREE.Mesh>(null);
-  const innerRingRef = useRef<THREE.Mesh>(null);
-  const crystalRef = useRef<THREE.Mesh>(null);
   const coreLightRef = useRef<THREE.PointLight>(null);
+  const ceilingEmblemRef = useRef<THREE.Mesh>(null);
 
   const [hovered, setHovered] = useState(false);
   const hoverAmt = useRef(0);
@@ -60,6 +62,7 @@ export function BranchCZone({
   );
   const floorBump = useMemo(() => getConcreteBumpTexture(4, 5), []);
   const floorRough = useMemo(() => getConcreteRoughnessTexture(4, 5), []);
+  const sacredEmblemTex = useMemo(() => getSacredEmblemTexture(accent), [accent]);
 
   useEffect(() => {
     return () => {
@@ -74,29 +77,17 @@ export function BranchCZone({
     const targetHover = hovered || isInspectingCore ? 1 : 0;
     hoverAmt.current = THREE.MathUtils.damp(hoverAmt.current, targetHover, 6, delta);
 
-    const spinBoost = 1 + hoverAmt.current * 1.4;
-
-    if (coreGroupRef.current) {
-      coreGroupRef.current.position.y = 2.25 + Math.sin(t * 1.4) * 0.12;
-    }
-    if (crystalRef.current) {
-      crystalRef.current.rotation.y += delta * 0.55 * spinBoost;
-      crystalRef.current.rotation.x = Math.sin(t * 0.7) * 0.25;
-    }
-    if (outerRingRef.current) {
-      outerRingRef.current.rotation.z += delta * 0.42 * spinBoost;
-      outerRingRef.current.rotation.x += delta * 0.28 * spinBoost;
-    }
-    if (innerRingRef.current) {
-      innerRingRef.current.rotation.y -= delta * 0.65 * spinBoost;
-      innerRingRef.current.rotation.z -= delta * 0.35 * spinBoost;
-    }
     if (coreLightRef.current) {
-      coreLightRef.current.intensity = 2.8 + hoverAmt.current * 2.2 + Math.sin(t * 2.6) * 0.35;
+      coreLightRef.current.intensity =
+        (pyramidBossActive ? 4.2 : 2.9) + hoverAmt.current * 2.1 + Math.sin(t * 2.6) * 0.4;
+    }
+    if (ceilingEmblemRef.current) {
+      ceilingEmblemRef.current.rotation.z += delta * 0.045;
     }
   });
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
+    if (pyramidBossActive) return;
     e.stopPropagation();
     setHovered(true);
     document.body.style.cursor = 'pointer';
@@ -104,9 +95,9 @@ export function BranchCZone({
     onHoverChange({
       kind: 'artifact',
       id: 'core-artifact',
-      title: `${identity.coreCode} · ${identity.coreTitle}`,
-      actionHint: 'CLIC O [E] PARA ABRIR MANIFIESTO',
-      accent: '#c084fc',
+      title: `ORÁCULO PIRAMIDAL · ${identity.coreTitle}`,
+      actionHint: 'CLIC O [E] PARA HABLAR CON EL ORÁCULO',
+      accent: '#fbbf24',
     });
   };
 
@@ -118,6 +109,7 @@ export function BranchCZone({
   };
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (pyramidBossActive) return;
     e.stopPropagation();
     onSelectCore();
   };
@@ -138,9 +130,34 @@ export function BranchCZone({
         />
       </mesh>
 
-      {/* Central golden-violet ceremonial runner */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, -23.4]}>
-        <planeGeometry args={[0.08, 7.6]} />
+      {/* Ceremonial Square & Compass (Escuadra y Compás) Floor Medallion before the Altar */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, -23.1]}>
+        <planeGeometry args={[4.4, 4.4]} />
+        <meshStandardMaterial
+          map={sacredEmblemTex}
+          emissive="#fbbf24"
+          emissiveMap={sacredEmblemTex}
+          emissiveIntensity={0.38}
+          transparent
+          roughness={0.36}
+          metalness={0.55}
+        />
+      </mesh>
+
+      {/* Larger Subtle Sacred Ring Encircling the Central Pedestal */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, -27.2]}>
+        <ringGeometry args={[2.55, 2.68, 64]} />
+        <meshStandardMaterial
+          color="#fbbf24"
+          emissive="#fbbf24"
+          emissiveIntensity={1.4}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Central golden ceremonial runner */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, -20.2]}>
+        <planeGeometry args={[0.08, 1.8]} />
         <meshStandardMaterial
           color="#fbbf24"
           emissive="#fbbf24"
@@ -150,15 +167,15 @@ export function BranchCZone({
       </mesh>
 
       <FloorVentGrate
-        position={[-2.4, 0, -24.0]}
-        width={1.0}
+        position={[-2.9, 0, -23.6]}
+        width={0.95}
         length={2.2}
         glowColor="#c084fc"
         glowIntensity={1.6}
       />
       <FloorVentGrate
-        position={[2.4, 0, -24.0]}
-        width={1.0}
+        position={[2.9, 0, -23.6]}
+        width={0.95}
         length={2.2}
         glowColor="#c084fc"
         glowIntensity={1.6}
@@ -170,13 +187,31 @@ export function BranchCZone({
         <meshStandardMaterial color="#181224" roughness={0.82} />
       </mesh>
 
-      {/* Glowing overhead sanctuary halo ring directly above the Core Artifact */}
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 5.32, -27.2]}>
-        <torusGeometry args={[2.5, 0.06, 12, 48]} />
+      {/* Hidden Rotating Square & Compass + 3-5-7-9 Oculus Medallion on the Ceiling directly above the Pyramid */}
+      <mesh
+        ref={ceilingEmblemRef}
+        rotation={[Math.PI / 2, 0, 0]}
+        position={[0, 5.36, -27.2]}
+      >
+        <planeGeometry args={[5.4, 5.4]} />
         <meshStandardMaterial
-          color="#e9d5ff"
-          emissive="#c084fc"
-          emissiveIntensity={2.2}
+          map={sacredEmblemTex}
+          emissive={accent}
+          emissiveMap={sacredEmblemTex}
+          emissiveIntensity={0.48}
+          transparent
+          roughness={0.35}
+          metalness={0.5}
+        />
+      </mesh>
+
+      {/* Glowing overhead sanctuary halo ring directly above the Pyramid */}
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 5.32, -27.2]}>
+        <torusGeometry args={[2.75, 0.055, 12, 48]} />
+        <meshStandardMaterial
+          color="#fef3c7"
+          emissive="#fbbf24"
+          emissiveIntensity={1.9}
           toneMapped={false}
         />
       </mesh>
@@ -218,6 +253,17 @@ export function BranchCZone({
           bumpScale={0.028}
           roughnessMap={wallRough}
           roughness={0.82}
+        />
+      </mesh>
+
+      {/* Subtle golden equilateral triangle relief embedded on the far north sanctuary wall */}
+      <mesh position={[0, 2.85, -33.42]} rotation={[0, 0, 0]}>
+        <ringGeometry args={[1.95, 2.02, 3]} />
+        <meshStandardMaterial
+          color="#fbbf24"
+          emissive="#fbbf24"
+          emissiveIntensity={1.1}
+          toneMapped={false}
         />
       </mesh>
 
@@ -264,32 +310,36 @@ export function BranchCZone({
       <TelemetryConsole
         position={[-4.54, 1.9, -25.0]}
         rotation={[0, Math.PI / 2, 0]}
-        title="NÚCLEO C // RESONANCIA"
+        title="ORÁCULO // 3 · 5 · 7 · 9"
         accent={accent}
-        statusText="SINCRONIZADO"
+        statusText={pyramidBossActive ? 'COMBATE ACTIVO' : 'AUDIENCIA ABIERTA'}
         active={active}
       />
       <TelemetryConsole
         position={[4.54, 1.9, -25.0]}
         rotation={[0, -Math.PI / 2, 0]}
-        title="NÚCLEO C // CONTENCIÓN"
+        title="PIRÁMIDE // TRES ANILLOS"
         accent="#fbbf24"
-        statusText="ESTABLE 100%"
+        statusText={pyramidBossActive ? 'RAYO CARGANDO' : 'RESONANCIA 100%'}
         active={active}
       />
 
-      {/* ===================== CENTRAL PEDESTAL & INTERACTIVE 3D CORE ARTIFACT ===================== */}
+      {/* ===================== 3-STEPPED PEDESTAL & SUPREME 3-RING PYRAMID ===================== */}
       <group position={[0, 0, -27.2]}>
-        <mesh position={[0, 0.16, 0]}>
-          <cylinderGeometry args={[2.1, 2.35, 0.32, 8]} />
+        <mesh position={[0, 0.14, 0]}>
+          <cylinderGeometry args={[2.3, 2.52, 0.28, 8]} />
           <meshStandardMaterial color="#1a1526" metalness={0.74} roughness={0.32} />
         </mesh>
-        <mesh position={[0, 0.44, 0]}>
-          <cylinderGeometry args={[1.38, 1.55, 0.28, 8]} />
+        <mesh position={[0, 0.38, 0]}>
+          <cylinderGeometry args={[1.76, 1.94, 0.22, 8]} />
           <meshStandardMaterial color="#231c33" metalness={0.78} roughness={0.28} />
         </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.59, 0]}>
-          <torusGeometry args={[1.38, 0.03, 10, 36]} />
+        <mesh position={[0, 0.58, 0]}>
+          <cylinderGeometry args={[1.28, 1.44, 0.18, 8]} />
+          <meshStandardMaterial color="#2c2340" metalness={0.8} roughness={0.26} />
+        </mesh>
+        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.68, 0]}>
+          <torusGeometry args={[1.3, 0.03, 10, 36]} />
           <meshStandardMaterial
             color="#fbbf24"
             emissive="#fbbf24"
@@ -298,62 +348,34 @@ export function BranchCZone({
           />
         </mesh>
 
-        <group
-          ref={coreGroupRef}
-          position={[0, 2.25, 0]}
-          onPointerOver={handlePointerOver}
-          onPointerOut={handlePointerOut}
-          onClick={handleClick}
-        >
-          <mesh ref={crystalRef}>
-            <octahedronGeometry args={[0.62, 0]} />
-            <meshStandardMaterial
-              color="#2e1065"
-              emissive={hovered ? '#fbbf24' : accent}
-              emissiveIntensity={hovered ? 2.4 : 1.55}
-              metalness={0.88}
-              roughness={0.14}
-              toneMapped={false}
+        {/* Passive Interactive 3-Ring Pyramid (hidden during live Boss Battle so GameArena owns it) */}
+        {!pyramidBossActive && (
+          <group
+            position={[0, 2.38, 0]}
+            onPointerOver={handlePointerOver}
+            onPointerOut={handlePointerOut}
+            onClick={handleClick}
+          >
+            <PyramidMonument
+              variant="sanctuary"
+              accent={accent}
+              hovered={hovered || isInspectingCore}
+              active={active}
             />
-          </mesh>
-
-          <mesh ref={outerRingRef}>
-            <torusGeometry args={[1.12, 0.045, 14, 48]} />
-            <meshStandardMaterial
-              color="#d4d4d8"
-              emissive={accent}
-              emissiveIntensity={hovered ? 1.5 : 0.7}
-              metalness={0.9}
-              roughness={0.18}
-              toneMapped={false}
-            />
-          </mesh>
-
-          <mesh ref={innerRingRef}>
-            <torusGeometry args={[0.86, 0.032, 12, 40]} />
-            <meshStandardMaterial
-              color="#fbbf24"
-              emissive="#fbbf24"
-              emissiveIntensity={hovered ? 2.3 : 1.35}
-              metalness={0.88}
-              roughness={0.2}
-              toneMapped={false}
-            />
-          </mesh>
-
-          <mesh>
-            <sphereGeometry args={[1.25, 16, 16]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-          </mesh>
-        </group>
+            <mesh>
+              <sphereGeometry args={[1.75, 16, 16]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
+          </group>
+        )}
 
         {active && (
           <pointLight
             ref={coreLightRef}
-            position={[0, 2.4, 0]}
-            color="#d8b4fe"
-            intensity={2.8}
-            distance={14}
+            position={[0, 2.55, 0]}
+            color={pyramidBossActive ? '#fda4af' : '#fde68a'}
+            intensity={2.9}
+            distance={15}
             decay={2}
           />
         )}
@@ -363,16 +385,16 @@ export function BranchCZone({
         <>
           <VolumetricShaft
             position={[0, 2.8, -27.2]}
-            width={4.2}
+            width={4.4}
             height={5.0}
-            color={accent}
+            color={pyramidBossActive ? '#f43f5e' : accent}
             opacity={0.11}
           />
           <AmbientParticles
             center={[0, 2.4, -26.8]}
             spread={[7.8, 4.2, 11.5]}
             count={isMobile ? 35 : 85}
-            color="#e9d5ff"
+            color="#fde68a"
             size={0.095}
             opacity={0.55}
             speed={0.22}

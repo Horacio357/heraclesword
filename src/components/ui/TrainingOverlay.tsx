@@ -171,10 +171,10 @@ export function TrainingOverlay({
             }
           : {
               icon: <Crosshair className="h-4 w-4 text-rose-400" />,
-              title: 'Paso 4 · Práctica de Tiro (Sin daño)',
+              title: 'Paso 4 · Práctica contra Ángeles (Sin daño)',
               hint: isMobile
-                ? 'Tocá las figuras geométricas que flotan adelante o usá el botón FUEGO.'
-                : 'Hacé clic sobre las 3 figuras geométricas o presioná [ESPACIO] cuando fijes objetivo.',
+                ? 'Tocá los 3 Ángeles geométricos que flotan adelante o usá el botón FUEGO.'
+                : 'Hacé clic sobre los 3 Ángeles geométricos o presioná [ESPACIO] cuando fijes objetivo.',
             };
 
   return (

@@ -41,6 +41,7 @@ interface ExperienceProps {
   gameMode: boolean;
   practiceMode: boolean;
   gameDifficulty: GameDifficulty;
+  skyFlashPulse: number;
   cameraControlRef: React.MutableRefObject<CameraControlHandle | null>;
   gameControlRef: React.MutableRefObject<GameControlHandle | null>;
   onReachVoidDoor: () => void;
@@ -57,6 +58,8 @@ interface ExperienceProps {
   onUserInterruptTour: () => void;
   onGameStateChange: (snapshot: GameStateSnapshot) => void;
   onPracticeProgress: (hits: number) => void;
+  onPyramidDefeated: () => void;
+  onSkyPyramidHit: () => void;
   onGameHitMarker: () => void;
   onGameDamageFlash: () => void;
 }
@@ -80,6 +83,7 @@ export function Experience({
   gameMode,
   practiceMode,
   gameDifficulty,
+  skyFlashPulse,
   cameraControlRef,
   gameControlRef,
   onReachVoidDoor,
@@ -96,6 +100,8 @@ export function Experience({
   onUserInterruptTour,
   onGameStateChange,
   onPracticeProgress,
+  onPyramidDefeated,
+  onSkyPyramidHit,
   onGameHitMarker,
   onGameDamageFlash,
 }: ExperienceProps) {
@@ -198,8 +204,11 @@ export function Experience({
         identity={identity}
         doorOpen={doorsOpen['void-entry']}
         active={voidActive}
+        gameMode={gameMode || practiceMode}
+        skyFlashPulse={skyFlashPulse}
         onDoorOpenPulse={handleDoorOpenPulse}
         onEnterHub={onEnterHubFromVoid}
+        onShootSkyPyramid={onSkyPyramidHit}
         onHoverChange={onHoverChange}
       />
 
@@ -207,6 +216,9 @@ export function Experience({
         zone={zone}
         identity={identity}
         sections={sections}
+        artworks={artworks}
+        inspectedIds={inspectedIds}
+        selectedArtworkId={selectedArtwork?.id ?? null}
         doorAOpen={doorsOpen['hub-to-a']}
         doorBOpen={doorsOpen['hub-to-b']}
         doorCOpen={doorsOpen['hub-to-c']}
@@ -219,6 +231,7 @@ export function Experience({
         onActivateDoorA={onActivateDoorA}
         onActivateDoorB={onActivateDoorB}
         onActivateDoorC={onActivateDoorC}
+        onSelectArtwork={onSelectArtwork}
         onHoverChange={onHoverChange}
       />
 
@@ -261,11 +274,12 @@ export function Experience({
         active={branchCActive}
         isMobile={isMobile}
         isInspectingCore={inspectingCore}
+        pyramidBossActive={gameMode && !practiceMode && zone === 'branchC'}
         onSelectCore={onSelectCore}
         onHoverChange={onHoverChange}
       />
 
-      {/* Playable 3D Geometric Defense Arcade Mode + Safe Training Practice Range */}
+      {/* Playable 3D Ángeles Defense & Supreme Pyramid Boss + Safe Training Practice Range */}
       <GameArena
         active={gameMode || practiceMode}
         practiceMode={practiceMode}
@@ -274,6 +288,8 @@ export function Experience({
         gameControlRef={gameControlRef}
         onStateChange={onGameStateChange}
         onPracticeProgress={onPracticeProgress}
+        onPyramidDefeated={onPyramidDefeated}
+        onSkyPyramidHit={onSkyPyramidHit}
         onHitMarker={onGameHitMarker}
         onDamageFlash={onGameDamageFlash}
         onRecoil={handleRecoil}

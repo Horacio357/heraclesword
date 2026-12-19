@@ -8,12 +8,19 @@ import { soundEngine } from '../../audio/soundEngine';
 export interface CameraControlHandle {
   stepProgress: (delta: number) => void;
   setLateralYaw: (yaw: number) => void;
+  setLookPitch: (pitch: number) => void;
   nudgeLateralYaw: (delta: number) => void;
   setContinuousMove: (dir: -1 | 0 | 1) => void;
   setContinuousTurn: (dir: -1 | 0 | 1) => void;
   triggerDoorRumble: () => void;
   triggerRecoil: (intensity?: number) => void;
   resetForZone: (zone: ZoneId, progress: number, initialLateralYaw?: number) => void;
+}
+
+function getPitchLimits(zoneId: ZoneId): [number, number] {
+  if (zoneId === 'void') return [-0.18, 1.28];
+  if (zoneId === 'branchC') return [-0.72, 0.88];
+  return [-0.36, 0.48];
 }
 
 interface CameraRigProps {
@@ -52,6 +59,9 @@ export function CameraRig({
 
   const targetLateralYaw = useRef(0);
   const currentLateralYaw = useRef(0);
+
+  const targetPitch = useRef(0);
+  const currentPitch = useRef(0);
 
   const pointerNdc = useRef({ x: 0, y: 0 });
   const smoothPointer = useRef({ x: 0, y: 0 });
@@ -107,6 +117,8 @@ export function CameraRig({
     const cfg = ZONES[zone];
     targetBgColor.current.set(cfg.bgColor);
     targetFogColor.current.set(cfg.fogColor);
+    const [minP, maxP] = getPitchLimits(zone);
+    targetPitch.current = THREE.MathUtils.clamp(targetPitch.current, minP, maxP);
     if (zone !== 'void') {
       voidCrossLock.current = false;
     }
@@ -122,6 +134,10 @@ export function CameraRig({
       setLateralYaw: (yaw: number) => {
         const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
         targetLateralYaw.current = THREE.MathUtils.clamp(yaw, -maxYaw, maxYaw);
+      },
+      setLookPitch: (pitch: number) => {
+        const [minP, maxP] = getPitchLimits(activeZoneRef.current);
+        targetPitch.current = THREE.MathUtils.clamp(pitch, minP, maxP);
       },
       nudgeLateralYaw: (delta: number) => {
         const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
@@ -150,6 +166,8 @@ export function CameraRig({
         currentProgress.current = progress;
         targetLateralYaw.current = initialLateralYaw;
         currentLateralYaw.current = initialLateralYaw;
+        targetPitch.current = 0;
+        currentPitch.current = 0;
       },
     };
     return () => {
@@ -157,7 +175,7 @@ export function CameraRig({
     };
   }, [controlRef, onUserInterruptTour]);
 
-  // Input listeners with intuitive direct FPS look on touch/mouse & clean axis separation
+  // Input listeners with intuitive direct FPS look (yaw + vertical pitch)
   useEffect(() => {
     const dom = gl.domElement;
 
@@ -194,7 +212,8 @@ export function CameraRig({
           onUserInterruptTour();
         }
 
-        const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
+        const currentZone = activeZoneRef.current;
+        const maxYaw = ZONES[currentZone].maxLateralYaw;
         const yawSens = e.pointerType === 'touch' ? 0.0058 : 0.0042;
         targetLateralYaw.current = THREE.MathUtils.clamp(
           targetLateralYaw.current - dx * yawSens,
@@ -202,17 +221,16 @@ export function CameraRig({
           maxYaw
         );
 
-        if (
-          e.pointerType === 'touch' &&
-          activeZoneRef.current === 'void' &&
-          Math.abs(dy) > Math.abs(dx) * 1.15
-        ) {
-          targetProgress.current = THREE.MathUtils.clamp(
-            targetProgress.current - dy * 0.0026,
-            0,
-            1
-          );
-        }
+        const [minP, maxP] = getPitchLimits(currentZone);
+        const pitchSens = e.pointerType === 'touch' ? 0.0056 : 0.0044;
+
+        // Direct natural vertical look: drag UP (dy < 0) looks UP toward the sky/ceiling,
+        // drag DOWN (dy > 0) looks DOWN toward the floor emblems
+        targetPitch.current = THREE.MathUtils.clamp(
+          targetPitch.current - dy * pitchSens,
+          minP,
+          maxP
+        );
       }
     };
 
@@ -413,6 +431,12 @@ export function CameraRig({
         6.5,
         delta
       );
+      currentPitch.current = THREE.MathUtils.damp(
+        currentPitch.current,
+        targetPitch.current,
+        6.5,
+        delta
+      );
 
       const railSpeed = Math.abs(currentProgress.current - prevProgress) / Math.max(delta, 0.001);
       const bobIntensity = THREE.MathUtils.clamp(railSpeed * 0.45, 0, 1);
@@ -431,7 +455,11 @@ export function CameraRig({
       const bobX = Math.cos(bobPhase.current * 0.5) * 0.012 * bobIntensity;
 
       const parallaxYaw = -smoothPointer.current.x * 0.14;
-      const parallaxPitch = -smoothPointer.current.y * 0.07 + recoilPitch;
+      const totalPitch = THREE.MathUtils.clamp(
+        currentPitch.current - smoothPointer.current.y * 0.07 + recoilPitch,
+        -0.85,
+        1.32
+      );
       const totalYaw = rail.baseYaw + currentLateralYaw.current + parallaxYaw;
 
       desiredPos.current.set(
@@ -441,9 +469,9 @@ export function CameraRig({
       );
 
       forwardVec.current.set(
-        -Math.sin(totalYaw) * Math.cos(parallaxPitch),
-        Math.sin(parallaxPitch),
-        -Math.cos(totalYaw) * Math.cos(parallaxPitch)
+        -Math.sin(totalYaw) * Math.cos(totalPitch),
+        Math.sin(totalPitch),
+        -Math.cos(totalYaw) * Math.cos(totalPitch)
       );
       desiredLookAt.current.copy(desiredPos.current).addScaledVector(forwardVec.current, 8);
     }

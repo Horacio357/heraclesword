@@ -50,9 +50,11 @@ export type GameDifficulty = 'easy' | 'normal' | 'hard';
 
 export type TrainingStepId = 'walk' | 'look' | 'inspect' | 'shoot' | 'done';
 
+export type ArtworkClickBehavior = 'modal' | 'redirect' | 'both';
+
 export interface ArtworkItem {
   id: string;
-  zone: 'branchA' | 'branchB';
+  zone: 'hub' | 'branchA' | 'branchB';
   code: string;
   title: string;
   subtitle: string;
@@ -60,17 +62,23 @@ export interface ArtworkItem {
   description: string;
   /** Etiquetas / tecnologías mostradas en el modal de lectura */
   tags?: string[];
-  /** Imágenes adicionales en carrusel dentro del modal */
+  /** Imágenes o GIFs adicionales en carrusel dentro del modal */
   galleryImages?: string[];
   /** Toggle visibility of this frame from the Admin CMS (default true) */
   visible?: boolean;
-  /** Real image URL or IndexedDB-stored Data URL */
+  /** Real image / animated GIF URL, Data URL, or IndexedDB-backed Blob URL */
   imageUrl?: string;
+  /** Optional IndexedDB blob key when a local animated GIF was uploaded in Admin */
+  imageBlobKey?: string;
+  /** True when the image asset is an animated GIF */
+  isGif?: boolean;
   /** Real video URL (.mp4 / .webm) or IndexedDB-backed Blob object URL */
   videoUrl?: string;
   /** Optional IndexedDB blob key when a local video file was uploaded in Admin */
   videoBlobKey?: string;
-  /** Optional external project CTA inside the modal */
+  /** Action on click: open modal (text/images), redirect directly to ctaUrl, or both */
+  clickBehavior?: ArtworkClickBehavior;
+  /** Optional external project CTA / redirect URL */
   ctaLabel?: string;
   ctaUrl?: string;
   proceduralVariant: ProceduralArtVariant;
@@ -109,6 +117,10 @@ export interface SiteIdentity {
   gameDifficulty: GameDifficulty;
   /** Optional PIN protecting #admin access (empty string = disabled) */
   adminPin?: string;
+  /** Optional custom personality/instructions for the Sector C Pyramid AI Oracle */
+  oracleSystemPrompt?: string;
+  /** Optional Gemini API key for local testing without Netlify Function env var */
+  oracleApiKey?: string;
 }
 
 export interface GalleryContentState {
@@ -142,6 +154,14 @@ export interface PlayerTelemetry {
 
 export type PowerUpKind = 'slowmo' | 'shield' | 'overcharge';
 
+export type OracleStage = 'welcome' | 'chat';
+
+export interface OracleMessage {
+  role: 'user' | 'oracle';
+  text: string;
+  source?: 'gemini' | 'local';
+}
+
 export interface GameStateSnapshot {
   active: boolean;
   gameOver: boolean;
@@ -153,8 +173,11 @@ export interface GameStateSnapshot {
   maxShield: number;
   kills: number;
   targetLocked: boolean;
+  bossName: string;
   bossHp: number;
   bossMaxHp: number;
+  pyramidCharging: number;
+  pyramidDefeated: boolean;
   activePowerUp: 'slowmo' | 'overcharge' | null;
   powerUpTimeLeft: number;
   bannerText: string | null;

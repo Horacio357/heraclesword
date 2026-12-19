@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { GameDifficulty, GameStateSnapshot, PowerUpKind, ZoneId } from '../../../types/scene';
 import { soundEngine } from '../../../audio/soundEngine';
 import { WeaponModel } from './WeaponModel';
+import { PyramidMonument } from '../details/PyramidMonument';
 
 export interface GameControlHandle {
   fireFromReticle: () => void;
@@ -18,12 +19,14 @@ interface GameArenaProps {
   gameControlRef: React.MutableRefObject<GameControlHandle | null>;
   onStateChange: (snapshot: GameStateSnapshot) => void;
   onPracticeProgress?: (hits: number) => void;
+  onPyramidDefeated?: () => void;
+  onSkyPyramidHit?: () => void;
   onHitMarker: () => void;
   onDamageFlash: () => void;
   onRecoil: (intensity?: number) => void;
 }
 
-type EnemyKind = 'fast' | 'orbital' | 'armored' | 'boss';
+type EnemyKind = 'fast' | 'orbital' | 'armored' | 'boss' | 'pyramid';
 
 interface EnemyEntity {
   id: number;
@@ -120,6 +123,7 @@ const SHARD_GEO = new THREE.TetrahedronGeometry(0.145, 0);
 const RING_GEO = new THREE.TorusGeometry(0.46, 0.048, 10, 32);
 const BEAM_GEO = new THREE.CylinderGeometry(0.022, 0.036, 1, 6, 1, true);
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const SKY_PYRAMID_POS = new THREE.Vector3(0, 20.5, 2.5);
 
 /* ============================================================================
  * EnemyMesh — Smooth 60fps ref-driven polyhedral sentinel (includes Boss)
@@ -241,6 +245,65 @@ function EnemyMesh({
 }
 
 /* ============================================================================
+ * PyramidBossMesh — Supreme 3-Ring Pyramid Boss inside Sector C Sanctuary
+ * ========================================================================== */
+function PyramidBossMesh({
+  enemy,
+  chargeRef,
+  onDirectShoot,
+}: {
+  enemy: EnemyEntity;
+  chargeRef: React.MutableRefObject<number>;
+  onDirectShoot: (enemy: EnemyEntity) => void;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const [liveCharge, setLiveCharge] = useState(0);
+  const [liveFlash, setLiveFlash] = useState(0);
+  const lastSyncRef = useRef(0);
+
+  useFrame((state, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
+    if (groupRef.current) {
+      groupRef.current.position.copy(enemy.worldPos);
+    }
+    if (enemy.hitFlash > 0) {
+      enemy.hitFlash = Math.max(0, enemy.hitFlash - delta * 6.0);
+    }
+    if (state.clock.elapsedTime - lastSyncRef.current > 0.05) {
+      lastSyncRef.current = state.clock.elapsedTime;
+      setLiveCharge(chargeRef.current);
+      setLiveFlash(enemy.hitFlash);
+    }
+  });
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    onDirectShoot(enemy);
+  };
+
+  const combatIntensity = 1 - Math.max(0, enemy.hp) / Math.max(1, enemy.maxHp);
+
+  return (
+    <group ref={groupRef} position={enemy.worldPos}>
+      <PyramidMonument
+        variant="sanctuary"
+        accent="#c084fc"
+        hovered={false}
+        active
+        combatIntensity={0.35 + combatIntensity * 0.85}
+        chargeAmount={liveCharge}
+        hitFlash={liveFlash}
+      />
+      {/* Generous click/tap hitbox covering pyramid + 3 rings */}
+      <mesh onClick={handleClick}>
+        <sphereGeometry args={[1.95, 14, 14]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/* ============================================================================
  * PowerUpOrb — Shootable floating collectible (Slow-Mo / Shield / Overcharge)
  * ========================================================================== */
 function PowerUpOrb({
@@ -308,6 +371,8 @@ export function GameArena({
   gameControlRef,
   onStateChange,
   onPracticeProgress,
+  onPyramidDefeated,
+  onSkyPyramidHit,
   onHitMarker,
   onDamageFlash,
   onRecoil,
@@ -325,6 +390,14 @@ export function GameArena({
   const muzzleFlashRef = useRef(0);
   const activePowerUpRef = useRef<'slowmo' | 'overcharge' | null>(null);
   const powerUpTimerRef = useRef(0);
+
+  // Supreme Pyramid Boss attack cycle refs
+  const pyramidChargeRef = useRef(0);
+  const pyramidChargeActiveRef = useRef(false);
+  const pyramidChargeHitsRef = useRef(0);
+  const pyramidBeamCooldownRef = useRef(3.2);
+  const pyramidSummonCooldownRef = useRef(2.2);
+  const victoryTimeoutRef = useRef<number | null>(null);
 
   // Banner timer
   const bannerTimerRef = useRef(0);
@@ -391,8 +464,11 @@ export function GameArena({
     maxShield: MAX_SHIELD,
     kills: 0,
     targetLocked: false,
+    bossName: 'Arcángel Monolito',
     bossHp: 0,
     bossMaxHp: 0,
+    pyramidCharging: 0,
+    pyramidDefeated: false,
     activePowerUp: null,
     powerUpTimeLeft: 0,
     bannerText: null,
@@ -429,6 +505,14 @@ export function GameArena({
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   }, [active, dummy, whiteCol]);
+
+  useEffect(() => {
+    return () => {
+      if (victoryTimeoutRef.current) {
+        window.clearTimeout(victoryTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const publishStats = useCallback(() => {
     onStateChange({ ...statsRef.current });
@@ -518,21 +602,41 @@ export function GameArena({
     [camera, camForward, camRight, camUp]
   );
 
+  // Spawn a colossal energy beam fired BY the Supreme Pyramid toward the player
+  const spawnEnemyBeam = useCallback((startPoint: THREE.Vector3, endPoint: THREE.Vector3, hexColor: string) => {
+    const tIdx = tracerCursor.current;
+    tracerCursor.current = (tIdx + 1) % MAX_TRACERS;
+    const tr = tracerPool.current[tIdx];
+
+    tr.active = true;
+    tr.age = 0;
+    tr.duration = 0.36;
+    tr.thick = true;
+    tr.start.copy(startPoint);
+    tr.end.copy(endPoint);
+    tr.color.set(hexColor);
+  }, []);
+
   const destroyEnemy = useCallback(
     (enemy: EnemyEntity, fromChain = false) => {
       const isBoss = enemy.kind === 'boss';
-      const heavy = enemy.kind === 'armored' || isBoss;
+      const isPyramid = enemy.kind === 'pyramid';
+      const heavy = enemy.kind === 'armored' || isBoss || isPyramid;
 
       if (!fromChain) {
         soundEngine.playExplosion(heavy);
       }
       spawnExplosion(enemy.worldPos, enemy.color, heavy);
-      if (isBoss) {
-        // Multi-burst dramatic boss collapse
-        tempVec.copy(enemy.worldPos).add(new THREE.Vector3(0.55, 0.35, 0));
+
+      if (isBoss || isPyramid) {
+        tempVec.copy(enemy.worldPos).add(new THREE.Vector3(0.65, 0.4, 0));
         spawnExplosion(tempVec, '#fbbf24', true);
-        tempVec.copy(enemy.worldPos).add(new THREE.Vector3(-0.55, -0.25, 0.3));
+        tempVec.copy(enemy.worldPos).add(new THREE.Vector3(-0.65, -0.25, 0.35));
         spawnExplosion(tempVec, '#ffffff', true);
+        if (isPyramid) {
+          tempVec.copy(enemy.worldPos).add(new THREE.Vector3(0, 0.9, 0.2));
+          spawnExplosion(tempVec, '#c084fc', true);
+        }
         onRecoil(1.45);
       }
 
@@ -550,16 +654,39 @@ export function GameArena({
       const mult = Math.min(5, 1 + Math.floor((s.combo - 1) / 3));
       s.score += enemy.points * mult;
 
-      if (isBoss) {
+      if (isPyramid) {
         s.bossHp = 0;
         s.bossMaxHp = 0;
-        showBanner(`JEFE DESTRUIDO +${enemy.points * mult}`, '#fbbf24', 2.4);
+        s.pyramidCharging = 0;
+        s.pyramidDefeated = true;
+        pyramidChargeActiveRef.current = false;
+        pyramidChargeRef.current = 0;
+
+        // Shatter any remaining summoned Ángeles in a ceremonial golden chain burst
+        for (const angel of enemiesRef.current) {
+          spawnExplosion(angel.worldPos, '#fbbf24', false);
+        }
+        enemiesRef.current = [];
+
+        soundEngine.playOracleChime();
+        showBanner('✦ PIRÁMIDE VENCIDA · 3 PREGUNTAS AL ORÁCULO ✦', '#fbbf24', 3.2);
+
+        if (victoryTimeoutRef.current) window.clearTimeout(victoryTimeoutRef.current);
+        victoryTimeoutRef.current = window.setTimeout(() => {
+          onPyramidDefeated?.();
+        }, 950);
+      } else if (isBoss) {
+        s.bossHp = 0;
+        s.bossMaxHp = 0;
+        showBanner(`ARCÁNGEL DESTRUIDO +${enemy.points * mult}`, '#fbbf24', 2.4);
       }
 
-      const nextWave = 1 + Math.floor(s.kills / 7);
-      if (nextWave > s.wave) {
-        s.wave = nextWave;
-        showBanner(`OLEADA ${String(nextWave).padStart(2, '0')}`, '#ff6a2b', 2.0);
+      if (!isPyramid) {
+        const nextWave = 1 + Math.floor(s.kills / 7);
+        if (nextWave > s.wave) {
+          s.wave = nextWave;
+          showBanner(`OLEADA ${String(nextWave).padStart(2, '0')} · ÁNGELES`, '#ff6a2b', 2.0);
+        }
       }
 
       if (s.score > s.highScore) {
@@ -567,7 +694,7 @@ export function GameArena({
         writeHighScore(s.highScore);
       }
     },
-    [onRecoil, showBanner, spawnExplosion, tempVec]
+    [onPracticeProgress, onPyramidDefeated, onRecoil, practiceMode, showBanner, spawnExplosion, tempVec]
   );
 
   const damageEnemy = useCallback(
@@ -581,10 +708,30 @@ export function GameArena({
       onRecoil(overcharged ? 1.15 : 0.85);
       onHitMarker();
 
-      const dmg = overcharged ? 2 : 1;
+      let dmg = overcharged ? 2 : 1;
+
+      // Interrupting the Supreme Pyramid's beam charge deals +2 bonus critical damage!
+      if (enemy.kind === 'pyramid' && pyramidChargeActiveRef.current) {
+        pyramidChargeHitsRef.current += overcharged ? 2 : 1;
+        if (pyramidChargeHitsRef.current >= 2) {
+          pyramidChargeActiveRef.current = false;
+          pyramidChargeRef.current = 0;
+          pyramidChargeHitsRef.current = 0;
+          pyramidBeamCooldownRef.current = 4.6;
+          statsRef.current.pyramidCharging = 0;
+          dmg += 2;
+          spawnExplosion(
+            tempVec.set(enemy.worldPos.x, enemy.worldPos.y + 0.94, enemy.worldPos.z),
+            '#fbbf24',
+            true
+          );
+          showBanner('⚡ RAYO INTERRUMPIDO · CRÍTICO', '#fbbf24', 1.8);
+        }
+      }
+
       enemy.hp -= dmg;
 
-      if (enemy.kind === 'boss') {
+      if (enemy.kind === 'boss' || enemy.kind === 'pyramid') {
         statsRef.current.bossHp = Math.max(0, enemy.hp);
       }
 
@@ -592,14 +739,14 @@ export function GameArena({
         const deathPos = enemy.worldPos.clone();
         destroyEnemy(enemy, false);
 
-        // Overcharge chain explosion: detonate nearby enemies within 3.4m!
+        // Overcharge chain explosion: detonate nearby Ángeles within 3.4m!
         if (overcharged) {
           const nearby = enemiesRef.current.filter(
             (other) => other.worldPos.distanceTo(deathPos) < 3.4
           );
           for (const other of nearby) {
             other.hp -= 2;
-            if (other.kind === 'boss') {
+            if (other.kind === 'boss' || other.kind === 'pyramid') {
               statsRef.current.bossHp = Math.max(0, other.hp);
             }
             if (other.hp <= 0) {
@@ -620,7 +767,7 @@ export function GameArena({
         publishStats();
       }
     },
-    [bumpRender, destroyEnemy, onHitMarker, onRecoil, publishStats, spawnExplosion, spawnTracer]
+    [bumpRender, destroyEnemy, onHitMarker, onRecoil, publishStats, showBanner, spawnExplosion, spawnTracer, tempVec]
   );
 
   const collectPowerUp = useCallback(
@@ -705,6 +852,14 @@ export function GameArena({
 
     if (bestEnemy) {
       damageEnemy(bestEnemy);
+    } else if (zone === 'void' && getReticleDist(SKY_PYRAMID_POS) < 0.38) {
+      spawnTracer(SKY_PYRAMID_POS, '#ffffff', true);
+      spawnExplosion(SKY_PYRAMID_POS, '#ffffff', true);
+      spawnExplosion(SKY_PYRAMID_POS, '#fbbf24', true);
+      soundEngine.playLaserShot(true);
+      onRecoil(1.3);
+      onHitMarker();
+      onSkyPyramidHit?.();
     } else {
       const overcharged = activePowerUpRef.current === 'overcharge';
       camera.getWorldDirection(camForward);
@@ -713,9 +868,28 @@ export function GameArena({
       soundEngine.playLaserShot(overcharged);
       onRecoil(0.7);
     }
-  }, [active, camera, camForward, collectPowerUp, damageEnemy, getReticleDist, onRecoil, spawnTracer, tempVec]);
+  }, [
+    active,
+    camera,
+    camForward,
+    collectPowerUp,
+    damageEnemy,
+    getReticleDist,
+    onHitMarker,
+    onRecoil,
+    onSkyPyramidHit,
+    spawnExplosion,
+    spawnTracer,
+    tempVec,
+    zone,
+  ]);
 
   const restartGame = useCallback(() => {
+    if (victoryTimeoutRef.current) {
+      window.clearTimeout(victoryTimeoutRef.current);
+      victoryTimeoutRef.current = null;
+    }
+
     enemiesRef.current = [];
     powerUpsRef.current = [];
     shardPool.current.forEach((s) => {
@@ -732,8 +906,16 @@ export function GameArena({
     powerUpTimerRef.current = 0;
     bossWaveSpawnedRef.current = 0;
     practiceHitsRef.current = 0;
+    pyramidChargeRef.current = 0;
+    pyramidChargeActiveRef.current = false;
+    pyramidChargeHitsRef.current = 0;
+    pyramidBeamCooldownRef.current = 3.4;
+    pyramidSummonCooldownRef.current = 2.0;
     spawnTimer.current = 0.35;
     powerUpSpawnTimer.current = 8.5;
+
+    const isPyramidFight = !practiceMode && zone === 'branchC';
+    const pyramidMaxHp = difficulty === 'easy' ? 18 : difficulty === 'hard' ? 32 : 24;
 
     statsRef.current = {
       active: true,
@@ -746,17 +928,46 @@ export function GameArena({
       maxShield: MAX_SHIELD,
       kills: 0,
       targetLocked: false,
-      bossHp: 0,
-      bossMaxHp: 0,
+      bossName: isPyramidFight ? 'Pirámide Suprema' : 'Arcángel Monolito',
+      bossHp: isPyramidFight ? pyramidMaxHp : 0,
+      bossMaxHp: isPyramidFight ? pyramidMaxHp : 0,
+      pyramidCharging: 0,
+      pyramidDefeated: false,
       activePowerUp: null,
       powerUpTimeLeft: 0,
-      bannerText: practiceMode ? 'PRÁCTICA SEGURA // SIN DAÑO' : 'OLEADA 01 // DEFENSA ACTIVA',
-      bannerAccent: practiceMode ? '#38bdf8' : '#ff6a2b',
+      bannerText: practiceMode
+        ? 'PRÁCTICA CONTRA ÁNGELES // SIN DAÑO'
+        : isPyramidFight
+          ? '⚠ PIRÁMIDE SUPREMA // PRUEBA DE LAS 3 PREGUNTAS'
+          : 'OLEADA 01 // ÁNGELES DETECTADOS',
+      bannerAccent: practiceMode ? '#38bdf8' : isPyramidFight ? '#fbbf24' : '#ff6a2b',
     };
-    bannerTimerRef.current = 2.0;
+    bannerTimerRef.current = isPyramidFight ? 2.8 : 2.0;
 
-    // Spawn 3 calm holographic practice targets right ahead when in Training Practice Mode
-    if (practiceMode) {
+    if (isPyramidFight) {
+      const altarPos = new THREE.Vector3(0, 2.38, -27.2);
+      enemiesRef.current.push({
+        id: nextId.current++,
+        kind: 'pyramid',
+        hp: pyramidMaxHp,
+        maxHp: pyramidMaxHp,
+        points: 2500,
+        color: '#c084fc',
+        radius: 1.55,
+        speed: 0, // Levitates majestically over the Sector C altar
+        orbitAmpX: 0.45,
+        orbitAmpY: 0.16,
+        orbitFreq: 0.85,
+        phase: 0,
+        age: 0,
+        hitFlash: 0,
+        basePos: altarPos.clone(),
+        worldPos: altarPos.clone(),
+        spinSpeed: [0, 0.5, 0],
+      });
+      soundEngine.playBossAlert();
+    } else if (practiceMode) {
+      // Spawn 3 calm holographic practice Ángeles right ahead when in Training Practice Mode
       camera.getWorldDirection(camForward);
       forwardXZ.set(camForward.x, 0, camForward.z);
       if (forwardXZ.lengthSq() < 0.001) forwardXZ.set(0, 0, -1);
@@ -784,7 +995,7 @@ export function GameArena({
           points: 100,
           color: o.color,
           radius: 0.56,
-          speed: 0, // Safe hover — never crashes into player!
+          speed: 0,
           orbitAmpX: 0.32,
           orbitAmpY: 0.2,
           orbitFreq: 1.8,
@@ -797,7 +1008,6 @@ export function GameArena({
         });
       });
 
-      // Spawn 1 glowing Overcharge Power-Up orb slightly above center for training
       const orbPos = new THREE.Vector3()
         .copy(camera.position)
         .addScaledVector(forwardXZ, 6.8);
@@ -816,22 +1026,30 @@ export function GameArena({
 
     publishStats();
     bumpRender();
-  }, [bumpRender, camera, camForward, forwardXZ, practiceMode, publishStats, rightXZ]);
+  }, [bumpRender, camera, camForward, difficulty, forwardXZ, practiceMode, publishStats, rightXZ, zone]);
 
   useEffect(() => {
     if (active) {
       restartGame();
     } else {
+      if (victoryTimeoutRef.current) {
+        window.clearTimeout(victoryTimeoutRef.current);
+        victoryTimeoutRef.current = null;
+      }
       enemiesRef.current = [];
       powerUpsRef.current = [];
       activePowerUpRef.current = null;
       powerUpTimerRef.current = 0;
+      pyramidChargeRef.current = 0;
+      pyramidChargeActiveRef.current = false;
       statsRef.current = {
         ...statsRef.current,
         active: false,
         targetLocked: false,
         bossHp: 0,
         bossMaxHp: 0,
+        pyramidCharging: 0,
+        pyramidDefeated: false,
         activePowerUp: null,
         powerUpTimeLeft: 0,
         bannerText: null,
@@ -839,7 +1057,7 @@ export function GameArena({
       publishStats();
       bumpRender();
     }
-  }, [active, practiceMode, bumpRender, publishStats, restartGame]);
+  }, [active, practiceMode, zone, bumpRender, publishStats, restartGame]);
 
   const handleDirectTapEnemy = useCallback(
     (enemy: EnemyEntity) => {
@@ -930,10 +1148,11 @@ export function GameArena({
         spinSpeed: [0.9, 1.35, 0.6],
       });
 
+      statsRef.current.bossName = 'Arcángel Monolito';
       statsRef.current.bossHp = maxHp;
       statsRef.current.bossMaxHp = maxHp;
       soundEngine.playBossAlert();
-      showBanner(`⚠ JEFE GEOMÉTRICO // OLEADA ${String(wave).padStart(2, '0')}`, '#f43f5e', 2.6);
+      showBanner(`⚠ ARCÁNGEL MONOLITO // OLEADA ${String(wave).padStart(2, '0')}`, '#f43f5e', 2.6);
       bumpRender();
     },
     [bumpRender, computeSpawnOrigin, difficulty, showBanner]
@@ -1039,6 +1258,43 @@ export function GameArena({
     bumpRender();
   }, [bumpRender, computeSpawnOrigin, difficulty, zone]);
 
+  // Spawn an Angel directly from the Supreme Pyramid's spinning rings
+  const spawnSummonedAngel = useCallback(
+    (pyramidPos: THREE.Vector3, side: -1 | 1) => {
+      const diffMult = difficulty === 'easy' ? 0.72 : difficulty === 'hard' ? 1.24 : 1.0;
+      const roll = Math.random();
+      const kind: EnemyKind = roll > 0.72 ? 'armored' : roll > 0.35 ? 'orbital' : 'fast';
+      const origin = new THREE.Vector3(
+        pyramidPos.x + side * 2.1,
+        pyramidPos.y + (Math.random() - 0.3) * 0.65,
+        pyramidPos.z + 0.9
+      );
+
+      spawnExplosion(origin, '#fbbf24', false);
+      enemiesRef.current.push({
+        id: nextId.current++,
+        kind,
+        hp: kind === 'armored' ? 2 : 1,
+        maxHp: kind === 'armored' ? 2 : 1,
+        points: kind === 'armored' ? 300 : 150,
+        color: kind === 'armored' ? '#c084fc' : kind === 'orbital' ? '#00e5ff' : '#ff4d2e',
+        radius: kind === 'armored' ? 0.6 : 0.48,
+        speed: (kind === 'fast' ? 2.25 : 1.85) * diffMult,
+        orbitAmpX: 0.78,
+        orbitAmpY: 0.32,
+        orbitFreq: 2.0,
+        phase: side > 0 ? 0 : Math.PI,
+        age: 0,
+        hitFlash: 0,
+        basePos: origin.clone(),
+        worldPos: origin.clone(),
+        spinSpeed: [2.0 * side, 2.4, 1.1],
+      });
+      bumpRender();
+    },
+    [bumpRender, difficulty, spawnExplosion]
+  );
+
   // Main 60fps simulation + zero-allocation InstancedMesh & VFX Pool updates
   useFrame((state, rawDelta) => {
     if (!active) return;
@@ -1065,37 +1321,122 @@ export function GameArena({
       }
     }
 
-    // 2. Spawning (disabled during safe practiceMode — uses fixed 3 targets)
+    // 2. Spawning & Supreme Pyramid Boss AI
+    const pyramidBoss = enemiesRef.current.find((e) => e.kind === 'pyramid') ?? null;
+
     if (!practiceMode && !statsRef.current.gameOver) {
-      const wave = statsRef.current.wave;
-      const hasBoss = enemiesRef.current.some((e) => e.kind === 'boss');
-      if (wave % 3 === 0 && bossWaveSpawnedRef.current < wave && !hasBoss) {
-        bossWaveSpawnedRef.current = wave;
-        spawnBoss(wave);
-      }
+      if (zone === 'branchC' && pyramidBoss) {
+        // ---- SUPREME PYRAMID BOSS AI (Lasers + Summoning Ángeles) ----
+        const hpRatio = pyramidBoss.hp / Math.max(1, pyramidBoss.maxHp);
+        const enraged = hpRatio < 0.5;
+        const chargeDuration =
+          difficulty === 'easy' ? 1.85 : difficulty === 'hard' ? 1.25 : 1.55;
 
-      const diffCapBonus = difficulty === 'hard' ? 2 : difficulty === 'easy' ? -1 : 0;
-      const diffRateMult = difficulty === 'hard' ? 0.8 : difficulty === 'easy' ? 1.3 : 1.0;
-      const maxConcurrent = Math.max(2, Math.min(8, 3 + wave + diffCapBonus));
-      const interval = Math.max(0.58, (1.85 - (wave - 1) * 0.16) * diffRateMult);
+        // Attack A: Interruptible Crimson-Gold Apex Beam
+        if (pyramidChargeActiveRef.current) {
+          pyramidChargeRef.current = Math.min(1, pyramidChargeRef.current + scaledDelta / chargeDuration);
+          statsRef.current.pyramidCharging = pyramidChargeRef.current;
 
-      spawnTimer.current -= scaledDelta;
-      if (spawnTimer.current <= 0 && enemiesRef.current.length < maxConcurrent) {
-        spawnEnemy();
-        spawnTimer.current = interval;
-      }
+          if (pyramidChargeRef.current >= 1) {
+            // Fire colossal beam from Pyramid summit straight toward the player!
+            const apex = tempVec.set(
+              pyramidBoss.worldPos.x,
+              pyramidBoss.worldPos.y + 0.94,
+              pyramidBoss.worldPos.z
+            );
+            const targetCam = tempVecB.copy(camera.position).add(new THREE.Vector3(0, -0.18, 0));
+            spawnEnemyBeam(apex, targetCam, '#f43f5e');
+            soundEngine.playBeamFire();
+            soundEngine.playShieldHit();
+            onDamageFlash();
+            onRecoil(1.55);
 
-      powerUpSpawnTimer.current -= delta;
-      if (powerUpSpawnTimer.current <= 0) {
-        spawnPowerUp();
-        powerUpSpawnTimer.current = 11.5 + Math.random() * 4.5;
+            pyramidChargeActiveRef.current = false;
+            pyramidChargeRef.current = 0;
+            pyramidChargeHitsRef.current = 0;
+            pyramidBeamCooldownRef.current = enraged ? 3.8 : 5.1;
+            statsRef.current.pyramidCharging = 0;
+
+            const s = statsRef.current;
+            s.shield = Math.max(0, s.shield - 1);
+            s.combo = 0;
+            if (s.shield <= 0) s.gameOver = true;
+            publishStats();
+          }
+        } else {
+          pyramidBeamCooldownRef.current -= scaledDelta;
+          if (pyramidBeamCooldownRef.current <= 0) {
+            pyramidChargeActiveRef.current = true;
+            pyramidChargeRef.current = 0.02;
+            pyramidChargeHitsRef.current = 0;
+            statsRef.current.pyramidCharging = 0.02;
+            soundEngine.playBeamCharge();
+            publishStats();
+          }
+        }
+
+        // Attack B: Summon Ángeles from the 3 rotating rings
+        const angelCount = enemiesRef.current.length - 1;
+        pyramidSummonCooldownRef.current -= scaledDelta;
+        if (pyramidSummonCooldownRef.current <= 0 && angelCount < (enraged ? 4 : 3)) {
+          spawnSummonedAngel(pyramidBoss.worldPos, -1);
+          if (angelCount < 2) {
+            spawnSummonedAngel(pyramidBoss.worldPos, 1);
+          }
+          pyramidSummonCooldownRef.current =
+            (enraged ? 3.6 : 4.8) * (difficulty === 'easy' ? 1.25 : difficulty === 'hard' ? 0.82 : 1.0);
+        }
+
+        // Periodic Power-Up orbs inside the sanctuary to sustain the boss duel
+        powerUpSpawnTimer.current -= delta;
+        if (powerUpSpawnTimer.current <= 0) {
+          spawnPowerUp();
+          powerUpSpawnTimer.current = 9.5 + Math.random() * 3.5;
+        }
+      } else if (zone !== 'branchC') {
+        // ---- STANDARD ÁNGELES WAVE MODE ----
+        const wave = statsRef.current.wave;
+        const hasBoss = enemiesRef.current.some((e) => e.kind === 'boss');
+        if (wave % 3 === 0 && bossWaveSpawnedRef.current < wave && !hasBoss) {
+          bossWaveSpawnedRef.current = wave;
+          statsRef.current.bossName = 'Arcángel Monolito';
+          spawnBoss(wave);
+        }
+
+        const diffCapBonus = difficulty === 'hard' ? 2 : difficulty === 'easy' ? -1 : 0;
+        const diffRateMult = difficulty === 'hard' ? 0.8 : difficulty === 'easy' ? 1.3 : 1.0;
+        const maxConcurrent = Math.max(2, Math.min(8, 3 + wave + diffCapBonus));
+        const interval = Math.max(0.58, (1.85 - (wave - 1) * 0.16) * diffRateMult);
+
+        spawnTimer.current -= scaledDelta;
+        if (spawnTimer.current <= 0 && enemiesRef.current.length < maxConcurrent) {
+          spawnEnemy();
+          spawnTimer.current = interval;
+        }
+
+        powerUpSpawnTimer.current -= delta;
+        if (powerUpSpawnTimer.current <= 0) {
+          spawnPowerUp();
+          powerUpSpawnTimer.current = 11.5 + Math.random() * 4.5;
+        }
       }
     }
 
-    // 3. Advance spinning enemies toward player
+    // 3. Advance spinning Ángeles toward player (Supreme Pyramid hovers over its altar)
     const survivingEnemies: EnemyEntity[] = [];
     for (const enemy of enemiesRef.current) {
       enemy.age += scaledDelta;
+
+      if (enemy.kind === 'pyramid') {
+        enemy.worldPos.set(
+          enemy.basePos.x + Math.sin(enemy.age * enemy.orbitFreq) * enemy.orbitAmpX,
+          enemy.basePos.y + Math.cos(enemy.age * 1.15) * enemy.orbitAmpY,
+          enemy.basePos.z
+        );
+        survivingEnemies.push(enemy);
+        continue;
+      }
+
       tempVec.subVectors(camera.position, enemy.basePos);
       const dist = tempVec.length();
 
@@ -1277,8 +1618,13 @@ export function GameArena({
           }
         }
       }
-      if (locked !== statsRef.current.targetLocked || activePowerUpRef.current !== null) {
+      if (
+        locked !== statsRef.current.targetLocked ||
+        activePowerUpRef.current !== null ||
+        pyramidChargeActiveRef.current
+      ) {
         statsRef.current.targetLocked = locked;
+        statsRef.current.pyramidCharging = pyramidChargeRef.current;
         publishStats();
       }
     }
@@ -1297,10 +1643,19 @@ export function GameArena({
         powerUpRef={activePowerUpRef}
       />
 
-      {/* Active Spinning Geometric Enemies & Wave Bosses */}
-      {enemiesRef.current.map((enemy) => (
-        <EnemyMesh key={enemy.id} enemy={enemy} onDirectShoot={handleDirectTapEnemy} />
-      ))}
+      {/* Active Spinning Ángeles & Supreme Pyramid Boss */}
+      {enemiesRef.current.map((enemy) =>
+        enemy.kind === 'pyramid' ? (
+          <PyramidBossMesh
+            key={enemy.id}
+            enemy={enemy}
+            chargeRef={pyramidChargeRef}
+            onDirectShoot={handleDirectTapEnemy}
+          />
+        ) : (
+          <EnemyMesh key={enemy.id} enemy={enemy} onDirectShoot={handleDirectTapEnemy} />
+        )
+      )}
 
       {/* Active Shootable Power-Up Orbs */}
       {powerUpsRef.current.map((orb) => (

@@ -15,6 +15,34 @@ interface ArtworkFrameProps {
   onHoverChange: (target: HoverTarget | null) => void;
 }
 
+interface DecodedGifFrame {
+  image: CanvasImageSource & {
+    displayWidth?: number;
+    displayHeight?: number;
+    codedWidth?: number;
+    codedHeight?: number;
+    duration?: number | null;
+    close: () => void;
+  };
+}
+
+interface WebCodecsImageDecoder {
+  tracks: {
+    ready: Promise<void>;
+    selectedTrack: { frameCount: number } | null;
+  };
+  decode: (opts: { frameIndex: number }) => Promise<DecodedGifFrame>;
+  close: () => void;
+}
+
+type ImageDecoderCtor = new (init: { data: ArrayBuffer; type: string }) => WebCodecsImageDecoder;
+
+function isGifSource(artwork: ArtworkItem): boolean {
+  if (artwork.isGif) return true;
+  const url = artwork.imageUrl?.toLowerCase() ?? '';
+  return url.startsWith('data:image/gif') || /\.gif(\?|#|$)/.test(url);
+}
+
 export function ArtworkFrame({
   artwork,
   isSelected,
@@ -28,9 +56,14 @@ export function ArtworkFrame({
   const [loadedTexture, setLoadedTexture] = useState<THREE.Texture | null>(null);
   const [videoTexture, setVideoTexture] = useState<THREE.VideoTexture | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const zoneActiveRef = useRef(zoneActive);
   const trimMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const lightRef = useRef<THREE.PointLight>(null);
   const hoverAmt = useRef(0);
+
+  zoneActiveRef.current = zoneActive;
+
+  const isAnimatedGif = isGifSource(artwork);
 
   const proceduralTexture = useMemo(
     () =>
@@ -69,7 +102,7 @@ export function ArtworkFrame({
 
     const handleCanPlay = () => {
       if (cancelled) return;
-      if (zoneActive) {
+      if (zoneActiveRef.current) {
         void video.play().catch(() => {});
       }
       setVideoTexture(vTex);
@@ -93,7 +126,7 @@ export function ArtworkFrame({
       video.load();
       vTex.dispose();
     };
-  }, [artwork.videoUrl, artwork.visible, zoneActive]);
+  }, [artwork.videoUrl, artwork.visible]);
 
   // Pause background video decoding when user is in a different zone
   useEffect(() => {
@@ -106,34 +139,152 @@ export function ArtworkFrame({
     }
   }, [zoneActive]);
 
-  // Image texture loader if artwork.imageUrl is set
+  // Image / Animated GIF texture loader if artwork.imageUrl is set
   useEffect(() => {
     if (!artwork.imageUrl || artwork.visible === false) {
       setLoadedTexture(null);
       return;
     }
+
     let cancelled = false;
-    const loader = new THREE.TextureLoader();
-    loader.load(
-      artwork.imageUrl,
-      (tex) => {
-        if (cancelled) {
-          tex.dispose();
-          return;
+    let disposedTex: THREE.Texture | null = null;
+    let gifTimer: number | null = null;
+    let decoder: WebCodecsImageDecoder | null = null;
+
+    const loadStaticFallback = () => {
+      if (cancelled || !artwork.imageUrl) return;
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin('anonymous');
+      loader.load(
+        artwork.imageUrl,
+        (tex) => {
+          if (cancelled) {
+            tex.dispose();
+            return;
+          }
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          disposedTex = tex;
+          setLoadedTexture(tex);
+        },
+        undefined,
+        () => {
+          if (!cancelled) setLoadedTexture(null);
         }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        setLoadedTexture(tex);
-      },
-      undefined,
-      () => {
-        if (!cancelled) setLoadedTexture(null);
-      }
-    );
+      );
+    };
+
+    const ImageDecoderApi = (
+      window as unknown as { ImageDecoder?: ImageDecoderCtor }
+    ).ImageDecoder;
+
+    if (isAnimatedGif && ImageDecoderApi) {
+      void (async () => {
+        try {
+          const resp = await fetch(artwork.imageUrl!);
+          if (!resp.ok) throw new Error('GIF fetch failed');
+          const buf = await resp.arrayBuffer();
+          if (cancelled) return;
+
+          decoder = new ImageDecoderApi({ data: buf, type: 'image/gif' });
+          await decoder.tracks.ready;
+          if (cancelled) return;
+
+          const frameCount = decoder.tracks.selectedTrack?.frameCount ?? 1;
+          if (frameCount <= 1) {
+            decoder.close();
+            decoder = null;
+            loadStaticFallback();
+            return;
+          }
+
+          const first = await decoder.decode({ frameIndex: 0 });
+          if (cancelled) {
+            first.image.close();
+            return;
+          }
+
+          const rawW = first.image.displayWidth || first.image.codedWidth || 512;
+          const rawH = first.image.displayHeight || first.image.codedHeight || 512;
+          const scale = Math.min(1, 768 / Math.max(rawW, rawH));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(rawW * scale));
+          canvas.height = Math.max(1, Math.round(rawH * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            first.image.close();
+            loadStaticFallback();
+            return;
+          }
+
+          ctx.drawImage(first.image, 0, 0, canvas.width, canvas.height);
+          const firstDelayMs = Math.max(30, Math.round((first.image.duration ?? 90000) / 1000));
+          first.image.close();
+
+          const cTex = new THREE.CanvasTexture(canvas);
+          cTex.colorSpace = THREE.SRGBColorSpace;
+          cTex.minFilter = THREE.LinearFilter;
+          cTex.magFilter = THREE.LinearFilter;
+          cTex.needsUpdate = true;
+          disposedTex = cTex;
+          setLoadedTexture(cTex);
+
+          let frameIdx = 1 % frameCount;
+          const scheduleNext = (delayMs: number) => {
+            if (cancelled) return;
+            gifTimer = window.setTimeout(async () => {
+              if (cancelled || !decoder) return;
+              if (!zoneActiveRef.current) {
+                scheduleNext(260);
+                return;
+              }
+              try {
+                const decoded = await decoder.decode({ frameIndex: frameIdx });
+                if (cancelled) {
+                  decoded.image.close();
+                  return;
+                }
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(decoded.image, 0, 0, canvas.width, canvas.height);
+                cTex.needsUpdate = true;
+                const nextDelay = Math.max(
+                  30,
+                  Math.round((decoded.image.duration ?? 90000) / 1000)
+                );
+                decoded.image.close();
+                frameIdx = (frameIdx + 1) % frameCount;
+                scheduleNext(nextDelay);
+              } catch {
+                frameIdx = 0;
+                scheduleNext(140);
+              }
+            }, delayMs);
+          };
+
+          scheduleNext(firstDelayMs);
+        } catch {
+          loadStaticFallback();
+        }
+      })();
+    } else {
+      loadStaticFallback();
+    }
+
     return () => {
       cancelled = true;
+      if (gifTimer) window.clearTimeout(gifTimer);
+      if (decoder) {
+        try {
+          decoder.close();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (disposedTex) {
+        disposedTex.dispose();
+      }
     };
-  }, [artwork.imageUrl, artwork.visible]);
+  }, [artwork.imageUrl, artwork.visible, isAnimatedGif]);
 
   useEffect(() => {
     return () => {
@@ -158,6 +309,20 @@ export function ArtworkFrame({
 
   if (artwork.visible === false) return null;
 
+  const hasWebLink = Boolean(artwork.ctaUrl && artwork.ctaUrl.trim().length > 0);
+  const behavior = artwork.clickBehavior ?? 'modal';
+
+  const hoverHint =
+    behavior === 'redirect' && hasWebLink
+      ? 'CLIC O [E] · IR A WEB EXTERNA ↗'
+      : behavior === 'both' && hasWebLink
+        ? 'CLIC O [E] · ABRIR WEB ↗ + FICHA'
+        : artwork.videoUrl
+          ? 'CLIC O [E] · VIDEO + FICHA'
+          : isAnimatedGif
+            ? 'CLIC O [E] · GIF + FICHA'
+            : 'CLIC O [E] PARA INSPECCIONAR';
+
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     setHovered(true);
@@ -167,7 +332,7 @@ export function ArtworkFrame({
       kind: 'artwork',
       id: artwork.id,
       title: `${artwork.code} · ${artwork.title}`,
-      actionHint: artwork.videoUrl ? 'CLIC O [E] · VIDEO + FICHA' : 'CLIC O [E] PARA INSPECCIONAR',
+      actionHint: hoverHint,
       accent: artwork.accent,
     });
   };
@@ -221,7 +386,7 @@ export function ArtworkFrame({
           metalness={0.08}
           emissive="#ffffff"
           emissiveMap={activeMap}
-          emissiveIntensity={videoTexture ? 0.45 : enablePointLight ? 0.24 : 0.36}
+          emissiveIntensity={videoTexture || isAnimatedGif ? 0.45 : enablePointLight ? 0.24 : 0.36}
         />
       </mesh>
 
