@@ -1,0 +1,313 @@
+import type {
+  ArtworkItem,
+  EditableBranchId,
+  SectionMeta,
+  SiteIdentity,
+  ZoneConfig,
+  ZoneId,
+} from '../types/scene';
+
+/**
+ * Identidad editable desde el Panel Admin (#admin) o directamente acá.
+ */
+export const DEFAULT_IDENTITY: SiteIdentity = {
+  brandTitle: 'Zektor 3-5-7/9',
+  brandSubtitle: 'GALERÍA ARQUITECTÓNICA // PORTFOLIO INTERACTIVO',
+  coreCode: 'NÚCLEO C-00 // ACCESO CONCEDIDO',
+  coreTitle: 'Manifiesto del Núcleo',
+  coreSubtitle: 'Arquitectura Digital & Experiencias 3D',
+  coreDescription:
+    'Has atravesado el Archivo Industrial y el Laboratorio para desbloquear la Cámara del Núcleo. Este espacio funciona como manifiesto personal, tarjeta de contacto o pieza central de tu portfolio.\n\nPodés editar todas las secciones, subir imágenes o videos locales y personalizar colores desde el Panel Admin.',
+  coreCtaLabel: 'Portfolio / Contacto',
+  coreCtaUrl: 'https://github.com',
+  coreLinks: [
+    { label: 'GitHub', url: 'https://github.com' },
+    { label: 'LinkedIn', url: 'https://linkedin.com' },
+  ],
+  alwaysUnlockBranchC: false,
+  adminPin: '',
+};
+
+/**
+ * Metadatos personalizables por sección desde el Panel Admin.
+ */
+export const DEFAULT_SECTIONS: Record<EditableBranchId, SectionMeta> = {
+  branchA: {
+    name: 'ARCHIVO',
+    subtitle: 'Bóveda Industrial · Rojo-Ámbar',
+    accent: '#ff6a2b',
+  },
+  branchB: {
+    name: 'LABORATORIO',
+    subtitle: 'Sala Limpia · Cian-Blanco',
+    accent: '#00d4ff',
+  },
+  branchC: {
+    name: 'CÁMARA DEL NÚCLEO',
+    subtitle: 'Santuario Central · Violeta-Ámbar',
+    accent: '#c084fc',
+  },
+};
+
+/**
+ * Definición centralizada de zonas y recorridos sobre rieles 3D unificados.
+ */
+export const ZONES: Record<ZoneId, ZoneConfig> = {
+  void: {
+    id: 'void',
+    code: 'ZEKTOR 3-5-7/9',
+    name: 'WHITE VOID',
+    subtitle: 'Umbral de Acceso',
+    accent: '#18181b',
+    accentSoft: '#71717a',
+    bgColor: '#f3f4f6',
+    fogColor: '#f3f4f6',
+    fogNear: 12,
+    fogFar: 36,
+    maxLateralYaw: 0.45,
+    waypoints: [
+      { t: 0, pos: [0, 1.68, 17.5], baseYaw: 0 },
+      { t: 1, pos: [0, 1.68, 1.6], baseYaw: 0 },
+    ],
+  },
+  hub: {
+    id: 'hub',
+    code: 'SECTOR 01',
+    name: 'HUB CENTRAL',
+    subtitle: 'Pasillo de Bifurcación',
+    accent: '#e4e4e7',
+    accentSoft: '#a1a1aa',
+    bgColor: '#1b1d21',
+    fogColor: '#23262c',
+    fogNear: 8,
+    fogFar: 34,
+    maxLateralYaw: 1.62,
+    waypoints: [
+      { t: 0, pos: [0, 1.68, -0.6], baseYaw: 0 },
+      { t: 0.65, pos: [0, 1.68, -10.5], baseYaw: 0 },
+      { t: 1, pos: [0, 1.68, -15.0], baseYaw: 0 },
+    ],
+  },
+  branchA: {
+    id: 'branchA',
+    code: 'RAMA A',
+    name: 'ARCHIVO',
+    subtitle: 'Bóveda Industrial · Rojo-Ámbar',
+    accent: '#ff6a2b',
+    accentSoft: '#ffad5a',
+    bgColor: '#18110e',
+    fogColor: '#241712',
+    fogNear: 5,
+    fogFar: 26,
+    maxLateralYaw: 1.35,
+    waypoints: [
+      { t: 0, pos: [-5.6, 1.68, -15.0], baseYaw: Math.PI / 2 },
+      { t: 0.52, pos: [-14.8, 1.68, -15.0], baseYaw: Math.PI / 2 },
+      { t: 0.72, pos: [-19.2, 1.68, -15.0], baseYaw: Math.PI / 4 },
+      { t: 0.82, pos: [-19.2, 1.68, -18.2], baseYaw: 0 },
+      { t: 1, pos: [-19.2, 1.68, -23.6], baseYaw: 0 },
+    ],
+  },
+  branchB: {
+    id: 'branchB',
+    code: 'RAMA B',
+    name: 'LABORATORIO',
+    subtitle: 'Sala Limpia · Cian-Blanco',
+    accent: '#00d4ff',
+    accentSoft: '#9beeff',
+    bgColor: '#10181d',
+    fogColor: '#17242c',
+    fogNear: 6,
+    fogFar: 28,
+    maxLateralYaw: 1.35,
+    waypoints: [
+      { t: 0, pos: [5.6, 1.68, -15.0], baseYaw: -Math.PI / 2 },
+      { t: 0.52, pos: [14.8, 1.68, -15.0], baseYaw: -Math.PI / 2 },
+      { t: 0.72, pos: [19.2, 1.68, -15.0], baseYaw: -Math.PI / 4 },
+      { t: 0.82, pos: [19.2, 1.68, -18.2], baseYaw: 0 },
+      { t: 1, pos: [19.2, 1.68, -23.6], baseYaw: 0 },
+    ],
+  },
+  branchC: {
+    id: 'branchC',
+    code: 'RAMA C // SECRETA',
+    name: 'CÁMARA DEL NÚCLEO',
+    subtitle: 'Santuario Central · Violeta-Ámbar',
+    accent: '#c084fc',
+    accentSoft: '#fbbf24',
+    bgColor: '#110d1a',
+    fogColor: '#1a1228',
+    fogNear: 6,
+    fogFar: 30,
+    maxLateralYaw: 1.45,
+    waypoints: [
+      { t: 0, pos: [0, 1.68, -20.9], baseYaw: 0 },
+      { t: 1, pos: [0, 1.68, -24.2], baseYaw: 0 },
+    ],
+  },
+};
+
+export const ARTWORKS: ArtworkItem[] = [
+  // ---- RAMA A: ARCHIVO (ROJO-ÁMBAR) ----
+  {
+    id: 'arc-01',
+    zone: 'branchA',
+    code: 'ARC-01 // ESTRUCTURA',
+    title: 'Monolito de Contención IV',
+    subtitle: 'Planta de Hormigón Brutalista',
+    year: '2149',
+    description:
+      'Estudio en alzado de los pórticos de carga diseñados para absorber ondas sísmicas y diferenciales de presión atmosférica. Las juntas biseladas de acero oscuro guían los canales de evacuación térmica hacia el subsuelo.',
+    visible: true,
+    ctaLabel: 'Ver ficha técnica',
+    ctaUrl: '',
+    proceduralVariant: 'monolith-grid',
+    position: [-8.8, 1.88, -17.32],
+    rotation: [0, 0, 0],
+    normal: [0, 0, 1],
+    width: 2.35,
+    height: 1.55,
+    inspectDistance: 2.25,
+    accent: '#ff6a2b',
+  },
+  {
+    id: 'arc-02',
+    zone: 'branchA',
+    code: 'ARC-02 // ENERGÍA',
+    title: 'Núcleo Térmico Sector 7',
+    subtitle: 'Esquema de Disipación Radial',
+    year: '2151',
+    description:
+      'Registro técnico del anillo de refrigeración primaria instalado bajo el pasillo central. La codificación cromática ámbar señala las líneas de flujo de alta temperatura que recorren los muros perimetrales.',
+    visible: true,
+    ctaLabel: 'Ver repositorio',
+    ctaUrl: '',
+    proceduralVariant: 'reactor-core',
+    position: [-12.6, 1.88, -12.68],
+    rotation: [0, Math.PI, 0],
+    normal: [0, 0, -1],
+    width: 2.35,
+    height: 1.55,
+    inspectDistance: 2.25,
+    accent: '#ff8a3d',
+  },
+  {
+    id: 'arc-03',
+    zone: 'branchA',
+    code: 'ARC-03 // BÓVEDA',
+    title: 'Estratigrafía del Subnivel',
+    subtitle: 'Sección Geológica y Compuertas',
+    year: '2154',
+    description:
+      'Pieza central del Archivo. Documenta las cinco capas de blindaje vertical —inspiradas en compuertas de guillotina presurizadas— que aíslan cada corredor en caso de brecha estructural.',
+    visible: true,
+    ctaLabel: 'Abrir demo',
+    ctaUrl: '',
+    proceduralVariant: 'vault-strata',
+    position: [-19.2, 1.98, -27.3],
+    rotation: [0, 0, 0],
+    normal: [0, 0, 1],
+    width: 2.9,
+    height: 1.85,
+    inspectDistance: 2.7,
+    accent: '#ff5226',
+  },
+
+  // ---- RAMA B: LABORATORIO (CIAN-BLANCO) ----
+  {
+    id: 'lab-01',
+    zone: 'branchB',
+    code: 'LAB-01 // SÍNTESIS',
+    title: 'Retícula Óptica de Calibración',
+    subtitle: 'Interferometría de Sala Limpia',
+    year: '2152',
+    description:
+      'Patrón de referencia utilizado para alinear sensores lidar y cámaras de telemetría a lo largo del ala este. La alta reflectancia mate del recubrimiento reduce distorsiones especulares en entornos estériles.',
+    visible: true,
+    ctaLabel: 'Ver caso de estudio',
+    ctaUrl: '',
+    proceduralVariant: 'bio-lattice',
+    position: [8.8, 1.88, -17.32],
+    rotation: [0, 0, 0],
+    normal: [0, 0, 1],
+    width: 2.35,
+    height: 1.55,
+    inspectDistance: 2.25,
+    accent: '#00d4ff',
+  },
+  {
+    id: 'lab-02',
+    zone: 'branchB',
+    code: 'LAB-02 // TELEMETRÍA',
+    title: 'Deriva Orbital y Armónicos',
+    subtitle: 'Lectura de Espectro en Tiempo Real',
+    year: '2153',
+    description:
+      'Visualización de ondas estacionarias captadas durante las pruebas de transmisión subsuperficial. Los nodos cian marcan puntos de resonancia estable donde se ubican las estaciones repetidoras.',
+    visible: true,
+    ctaLabel: 'Ver proyecto',
+    ctaUrl: '',
+    proceduralVariant: 'orbital-telemetry',
+    position: [12.6, 1.88, -12.68],
+    rotation: [0, Math.PI, 0],
+    normal: [0, 0, -1],
+    width: 2.35,
+    height: 1.55,
+    inspectDistance: 2.25,
+    accent: '#38e4ff',
+  },
+  {
+    id: 'lab-03',
+    zone: 'branchB',
+    code: 'LAB-03 // NÚCLEO',
+    title: 'Prisma Criogénico Delta',
+    subtitle: 'Geometría de Cámara de Contención',
+    year: '2155',
+    description:
+      'Representación de precisión del módulo terminal del Laboratorio. Combina iluminación difusa de espectro frío con paneles modulares de aluminio anodizado para preservación de muestras críticas.',
+    visible: true,
+    ctaLabel: 'Abrir demo',
+    ctaUrl: '',
+    proceduralVariant: 'cryo-prism',
+    position: [19.2, 1.98, -27.3],
+    rotation: [0, 0, 0],
+    normal: [0, 0, 1],
+    width: 2.9,
+    height: 1.85,
+    inspectDistance: 2.7,
+    accent: '#00c8ff',
+  },
+];
+
+export function sampleZoneRail(
+  zoneId: ZoneId,
+  progress: number
+): { pos: [number, number, number]; baseYaw: number } {
+  const waypoints = ZONES[zoneId].waypoints;
+  const clamped = Math.max(0, Math.min(1, progress));
+
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i];
+    const b = waypoints[i + 1];
+    if (clamped >= a.t && clamped <= b.t) {
+      const span = b.t - a.t || 1;
+      const localT = (clamped - a.t) / span;
+      const smoothT =
+        Math.abs(b.baseYaw - a.baseYaw) > 0.01
+          ? localT * localT * (3 - 2 * localT)
+          : localT;
+
+      return {
+        pos: [
+          a.pos[0] + (b.pos[0] - a.pos[0]) * localT,
+          a.pos[1] + (b.pos[1] - a.pos[1]) * localT,
+          a.pos[2] + (b.pos[2] - a.pos[2]) * localT,
+        ],
+        baseYaw: a.baseYaw + (b.baseYaw - a.baseYaw) * smoothT,
+      };
+    }
+  }
+
+  const last = waypoints[waypoints.length - 1];
+  return { pos: [...last.pos], baseYaw: last.baseYaw };
+}

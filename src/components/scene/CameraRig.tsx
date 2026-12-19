@@ -1,0 +1,449 @@
+import { useEffect, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import type { ArtworkItem, PlayerTelemetry, ZoneId } from '../../types/scene';
+import { ZONES, sampleZoneRail } from '../../data/maps';
+import { soundEngine } from '../../audio/soundEngine';
+
+export interface CameraControlHandle {
+  stepProgress: (delta: number) => void;
+  setLateralYaw: (yaw: number) => void;
+  nudgeLateralYaw: (delta: number) => void;
+  triggerDoorRumble: () => void;
+  triggerRecoil: (intensity?: number) => void;
+  resetForZone: (zone: ZoneId, progress: number, initialLateralYaw?: number) => void;
+}
+
+interface CameraRigProps {
+  zone: ZoneId;
+  selectedArtwork: ArtworkItem | null;
+  inspectingCore: boolean;
+  uiBlocking: boolean;
+  controlRef: React.MutableRefObject<CameraControlHandle | null>;
+  onReachVoidDoor: () => void;
+  onEnterHubFromVoid: () => void;
+  onReachBranchMidDoor: (branch: 'branchA' | 'branchB') => void;
+  onTelemetry: (telemetry: PlayerTelemetry) => void;
+}
+
+export function CameraRig({
+  zone,
+  selectedArtwork,
+  inspectingCore,
+  uiBlocking,
+  controlRef,
+  onReachVoidDoor,
+  onEnterHubFromVoid,
+  onReachBranchMidDoor,
+  onTelemetry,
+}: CameraRigProps) {
+  const { camera, scene, gl } = useThree();
+
+  const targetProgress = useRef(0);
+  const currentProgress = useRef(0);
+
+  const targetLateralYaw = useRef(0);
+  const currentLateralYaw = useRef(0);
+
+  const pointerNdc = useRef({ x: 0, y: 0 });
+  const smoothPointer = useRef({ x: 0, y: 0 });
+
+  const isDragging = useRef(false);
+  const lastPointer = useRef({ x: 0, y: 0 });
+  const dragDistance = useRef(0);
+  const keysHeld = useRef<Set<string>>(new Set());
+
+  const bobPhase = useRef(0);
+  const prevBobSin = useRef(0);
+  const rumbleStrength = useRef(0);
+  const recoilStrength = useRef(0);
+
+  const currentPos = useRef(new THREE.Vector3(0, 1.68, 17.5));
+  const currentLookAt = useRef(new THREE.Vector3(0, 1.68, 0));
+  const desiredPos = useRef(new THREE.Vector3());
+  const desiredLookAt = useRef(new THREE.Vector3());
+  const forwardVec = useRef(new THREE.Vector3());
+
+  const bgColor = useRef(new THREE.Color(ZONES.void.bgColor));
+  const fogColor = useRef(new THREE.Color(ZONES.void.fogColor));
+  const targetBgColor = useRef(new THREE.Color(ZONES.void.bgColor));
+  const targetFogColor = useRef(new THREE.Color(ZONES.void.fogColor));
+
+  const voidCrossLock = useRef(false);
+  const lastTelemetryTime = useRef(0);
+  const activeZoneRef = useRef<ZoneId>(zone);
+  const blockedRef = useRef<boolean>(uiBlocking);
+
+  activeZoneRef.current = zone;
+  blockedRef.current = uiBlocking;
+
+  useEffect(() => {
+    if (uiBlocking) {
+      keysHeld.current.clear();
+      isDragging.current = false;
+    }
+  }, [uiBlocking]);
+
+  useEffect(() => {
+    const cfg = ZONES[zone];
+    targetBgColor.current.set(cfg.bgColor);
+    targetFogColor.current.set(cfg.fogColor);
+    if (zone !== 'void') {
+      voidCrossLock.current = false;
+    }
+  }, [zone]);
+
+  // Expose imperative camera controls
+  useEffect(() => {
+    controlRef.current = {
+      stepProgress: (delta: number) => {
+        if (blockedRef.current) return;
+        targetProgress.current = THREE.MathUtils.clamp(targetProgress.current + delta, 0, 1);
+      },
+      setLateralYaw: (yaw: number) => {
+        const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
+        targetLateralYaw.current = THREE.MathUtils.clamp(yaw, -maxYaw, maxYaw);
+      },
+      nudgeLateralYaw: (delta: number) => {
+        const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
+        targetLateralYaw.current = THREE.MathUtils.clamp(
+          targetLateralYaw.current + delta,
+          -maxYaw,
+          maxYaw
+        );
+      },
+      triggerDoorRumble: () => {
+        rumbleStrength.current = 1.0;
+      },
+      triggerRecoil: (intensity = 1.0) => {
+        recoilStrength.current = Math.min(1.6, recoilStrength.current + intensity);
+      },
+      resetForZone: (_nextZone: ZoneId, progress: number, initialLateralYaw = 0) => {
+        targetProgress.current = progress;
+        currentProgress.current = progress;
+        targetLateralYaw.current = initialLateralYaw;
+        currentLateralYaw.current = initialLateralYaw;
+      },
+    };
+    return () => {
+      controlRef.current = null;
+    };
+  }, [controlRef]);
+
+  // Input listeners with mobile touch ergonomics & tap-vs-drag protection
+  useEffect(() => {
+    const dom = gl.domElement;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (blockedRef.current) return;
+      e.preventDefault();
+      const speed = activeZoneRef.current === 'void' ? 0.00055 : 0.00045;
+      const next = targetProgress.current + e.deltaY * speed;
+      targetProgress.current = THREE.MathUtils.clamp(next, 0, 1);
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (blockedRef.current) return;
+      isDragging.current = true;
+      dragDistance.current = 0;
+      lastPointer.current = { x: e.clientX, y: e.clientY };
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const nx = (e.clientX / window.innerWidth) * 2 - 1;
+      const ny = (e.clientY / window.innerHeight) * 2 - 1;
+      // Disable hover parallax sway on touchscreens so finger lifts don't jerk camera
+      if (e.pointerType !== 'touch') {
+        pointerNdc.current = { x: nx, y: ny };
+      }
+
+      if (isDragging.current && !blockedRef.current) {
+        const dx = e.clientX - lastPointer.current.x;
+        const dy = e.clientY - lastPointer.current.y;
+        lastPointer.current = { x: e.clientX, y: e.clientY };
+        dragDistance.current += Math.hypot(dx, dy);
+
+        const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
+        const yawSens = e.pointerType === 'touch' ? 0.0056 : 0.0042;
+        targetLateralYaw.current = THREE.MathUtils.clamp(
+          targetLateralYaw.current + dx * yawSens,
+          -maxYaw,
+          maxYaw
+        );
+
+        if (e.pointerType === 'touch') {
+          targetProgress.current = THREE.MathUtils.clamp(
+            targetProgress.current - dy * 0.0024,
+            0,
+            1
+          );
+        }
+      }
+    };
+
+    const handlePointerUp = () => {
+      isDragging.current = false;
+    };
+
+    // Capture-phase click guard: prevent accidental door/artwork clicks after swiping/dragging
+    const handleClickCapture = (e: MouseEvent) => {
+      if (dragDistance.current > 10) {
+        e.stopPropagation();
+        dragDistance.current = 0;
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (blockedRef.current) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      keysHeld.current.add(e.code);
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      keysHeld.current.delete(e.code);
+    };
+
+    dom.addEventListener('wheel', handleWheel, { passive: false });
+    dom.addEventListener('pointerdown', handlePointerDown);
+    dom.addEventListener('click', handleClickCapture, true);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    return () => {
+      dom.removeEventListener('wheel', handleWheel);
+      dom.removeEventListener('pointerdown', handlePointerDown);
+      dom.removeEventListener('click', handleClickCapture, true);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [gl]);
+
+  useEffect(() => {
+    scene.background = bgColor.current;
+    scene.fog = new THREE.Fog(
+      ZONES.void.fogColor,
+      ZONES.void.fogNear,
+      ZONES.void.fogFar
+    );
+  }, [scene]);
+
+  useFrame((state, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
+    const cfg = ZONES[zone];
+
+    // 1. Keyboard continuous movement
+    if (!uiBlocking) {
+      const keys = keysHeld.current;
+      const moveSpeed = 0.34;
+      const turnSpeed = 1.65;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) {
+        targetProgress.current = THREE.MathUtils.clamp(
+          targetProgress.current + moveSpeed * delta,
+          0,
+          1
+        );
+      }
+      if (keys.has('KeyS') || keys.has('ArrowDown')) {
+        targetProgress.current = THREE.MathUtils.clamp(
+          targetProgress.current - moveSpeed * delta,
+          0,
+          1
+        );
+      }
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) {
+        targetLateralYaw.current = THREE.MathUtils.clamp(
+          targetLateralYaw.current + turnSpeed * delta,
+          -cfg.maxLateralYaw,
+          cfg.maxLateralYaw
+        );
+      }
+      if (keys.has('KeyD') || keys.has('ArrowRight')) {
+        targetLateralYaw.current = THREE.MathUtils.clamp(
+          targetLateralYaw.current - turnSpeed * delta,
+          -cfg.maxLateralYaw,
+          cfg.maxLateralYaw
+        );
+      }
+    }
+
+    // 2. Smooth atmosphere blending
+    bgColor.current.lerp(targetBgColor.current, 1 - Math.exp(-3.5 * delta));
+    fogColor.current.lerp(targetFogColor.current, 1 - Math.exp(-3.5 * delta));
+    scene.background = bgColor.current;
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.copy(fogColor.current);
+      scene.fog.near = THREE.MathUtils.damp(scene.fog.near, cfg.fogNear, 3.5, delta);
+      scene.fog.far = THREE.MathUtils.damp(scene.fog.far, cfg.fogFar, 3.5, delta);
+    }
+
+    // 3. Smooth pointer parallax
+    smoothPointer.current.x = THREE.MathUtils.damp(
+      smoothPointer.current.x,
+      pointerNdc.current.x,
+      6,
+      delta
+    );
+    smoothPointer.current.y = THREE.MathUtils.damp(
+      smoothPointer.current.y,
+      pointerNdc.current.y,
+      6,
+      delta
+    );
+
+    // 4. Advance rail progress & trigger automatic proximity doors
+    const prevProgress = currentProgress.current;
+    currentProgress.current = THREE.MathUtils.damp(
+      currentProgress.current,
+      targetProgress.current,
+      5.5,
+      delta
+    );
+
+    if (zone === 'void') {
+      if (currentProgress.current >= 0.7) {
+        onReachVoidDoor();
+      }
+      if (currentProgress.current >= 0.94 && !voidCrossLock.current) {
+        voidCrossLock.current = true;
+        onEnterHubFromVoid();
+      }
+    } else if (zone === 'branchA' || zone === 'branchB') {
+      if (currentProgress.current >= 0.38) {
+        onReachBranchMidDoor(zone);
+      }
+    }
+
+    // Decay subtle door opening camera rumble & laser shot recoil kick
+    let rumbleX = 0;
+    let rumbleY = 0;
+    if (rumbleStrength.current > 0.005) {
+      rumbleStrength.current = THREE.MathUtils.damp(rumbleStrength.current, 0, 12, delta);
+      const t = state.clock.elapsedTime * 54;
+      rumbleX = Math.sin(t) * 0.014 * rumbleStrength.current;
+      rumbleY = Math.cos(t * 1.3) * 0.018 * rumbleStrength.current;
+    }
+
+    let recoilPitch = 0;
+    if (recoilStrength.current > 0.004) {
+      recoilStrength.current = THREE.MathUtils.damp(recoilStrength.current, 0, 18, delta);
+      recoilPitch = recoilStrength.current * 0.028;
+    }
+
+    // 5. Compute desired camera position, lookAt & Dynamic Cinematic FOV
+    let targetFov = 56;
+
+    if (selectedArtwork) {
+      const [ax, ay, az] = selectedArtwork.position;
+      const [nx, ny, nz] = selectedArtwork.normal;
+      const d = selectedArtwork.inspectDistance;
+
+      desiredPos.current.set(ax + nx * d, ay + ny * d - 0.04, az + nz * d);
+      desiredLookAt.current.set(ax, ay, az);
+      targetFov = 48; // Telephoto compression while inspecting artwork
+    } else if (inspectingCore) {
+      desiredPos.current.set(0, 2.02, -23.7);
+      desiredLookAt.current.set(0, 2.25, -27.2);
+      targetFov = 50;
+    } else {
+      const rail = sampleZoneRail(zone, currentProgress.current);
+      currentLateralYaw.current = THREE.MathUtils.damp(
+        currentLateralYaw.current,
+        targetLateralYaw.current,
+        6.5,
+        delta
+      );
+
+      const railSpeed = Math.abs(currentProgress.current - prevProgress) / Math.max(delta, 0.001);
+      const bobIntensity = THREE.MathUtils.clamp(railSpeed * 0.45, 0, 1);
+      bobPhase.current += delta * (4.2 + bobIntensity * 6.8);
+
+      // Subtle dynamic FOV kick when advancing rapidly through corridors
+      targetFov = 56 + bobIntensity * 3.2;
+
+      const bobSin = Math.sin(bobPhase.current);
+      if (bobIntensity > 0.14 && prevBobSin.current > -0.75 && bobSin <= -0.75) {
+        soundEngine.playFootstep(zone);
+      }
+      prevBobSin.current = bobSin;
+
+      const bobY = bobSin * 0.026 * bobIntensity;
+      const bobX = Math.cos(bobPhase.current * 0.5) * 0.012 * bobIntensity;
+
+      const parallaxYaw = -smoothPointer.current.x * 0.14;
+      const parallaxPitch = -smoothPointer.current.y * 0.07 + recoilPitch;
+      const totalYaw = rail.baseYaw + currentLateralYaw.current + parallaxYaw;
+
+      desiredPos.current.set(
+        rail.pos[0] + bobX + smoothPointer.current.x * 0.04 + rumbleX,
+        rail.pos[1] + bobY - smoothPointer.current.y * 0.02 + rumbleY,
+        rail.pos[2]
+      );
+
+      forwardVec.current.set(
+        -Math.sin(totalYaw) * Math.cos(parallaxPitch),
+        Math.sin(parallaxPitch),
+        -Math.cos(totalYaw) * Math.cos(parallaxPitch)
+      );
+      desiredLookAt.current.copy(desiredPos.current).addScaledVector(forwardVec.current, 8);
+    }
+
+    const dampLambda = selectedArtwork || inspectingCore ? 6.0 : 5.2;
+    currentPos.current.x = THREE.MathUtils.damp(currentPos.current.x, desiredPos.current.x, dampLambda, delta);
+    currentPos.current.y = THREE.MathUtils.damp(currentPos.current.y, desiredPos.current.y, dampLambda, delta);
+    currentPos.current.z = THREE.MathUtils.damp(currentPos.current.z, desiredPos.current.z, dampLambda, delta);
+
+    currentLookAt.current.x = THREE.MathUtils.damp(
+      currentLookAt.current.x,
+      desiredLookAt.current.x,
+      dampLambda + 1.2,
+      delta
+    );
+    currentLookAt.current.y = THREE.MathUtils.damp(
+      currentLookAt.current.y,
+      desiredLookAt.current.y,
+      dampLambda + 1.2,
+      delta
+    );
+    currentLookAt.current.z = THREE.MathUtils.damp(
+      currentLookAt.current.z,
+      desiredLookAt.current.z,
+      dampLambda + 1.2,
+      delta
+    );
+
+    camera.position.copy(currentPos.current);
+    camera.lookAt(currentLookAt.current);
+
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const nextFov = THREE.MathUtils.damp(camera.fov, targetFov, 5.0, delta);
+      if (Math.abs(nextFov - camera.fov) > 0.015) {
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    // 6. Throttled telemetry (~16Hz)
+    const elapsed = state.clock.elapsedTime;
+    if (elapsed - lastTelemetryTime.current > 0.06) {
+      lastTelemetryTime.current = elapsed;
+      const lookDirX = currentLookAt.current.x - currentPos.current.x;
+      const lookDirZ = currentLookAt.current.z - currentPos.current.z;
+      const liveYaw = Math.atan2(-lookDirX, -lookDirZ);
+
+      onTelemetry({
+        x: currentPos.current.x,
+        z: currentPos.current.z,
+        yaw: liveYaw,
+        progress: currentProgress.current,
+        zone,
+      });
+    }
+  });
+
+  return null;
+}
