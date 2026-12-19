@@ -46,6 +46,10 @@ export type ProceduralArtVariant =
   | 'orbital-telemetry'
   | 'cryo-prism';
 
+export type GameDifficulty = 'easy' | 'normal' | 'hard';
+
+export type TrainingStepId = 'walk' | 'look' | 'inspect' | 'shoot' | 'done';
+
 export interface ArtworkItem {
   id: string;
   zone: 'branchA' | 'branchB';
@@ -54,6 +58,10 @@ export interface ArtworkItem {
   subtitle: string;
   year: string;
   description: string;
+  /** Etiquetas / tecnologías mostradas en el modal de lectura */
+  tags?: string[];
+  /** Imágenes adicionales en carrusel dentro del modal */
+  galleryImages?: string[];
   /** Toggle visibility of this frame from the Admin CMS (default true) */
   visible?: boolean;
   /** Real image URL or IndexedDB-stored Data URL */
@@ -93,6 +101,12 @@ export interface SiteIdentity {
   coreLinks: ContactLink[];
   /** If true, Branch C is open to all visitors immediately without inspecting A + B */
   alwaysUnlockBranchC: boolean;
+  /** Show or hide the Game Mode button for visitors */
+  showGameButton: boolean;
+  /** Show subtle Training Mode invitation banner on first visit */
+  autoPromptTraining: boolean;
+  /** Combat difficulty preset configured from Admin */
+  gameDifficulty: GameDifficulty;
   /** Optional PIN protecting #admin access (empty string = disabled) */
   adminPin?: string;
 }

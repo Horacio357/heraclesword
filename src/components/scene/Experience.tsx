@@ -6,6 +6,7 @@ import type {
   ArtworkItem,
   DoorId,
   EditableBranchId,
+  GameDifficulty,
   GameStateSnapshot,
   HoverTarget,
   PlayerTelemetry,
@@ -36,7 +37,10 @@ interface ExperienceProps {
   selectedArtwork: ArtworkItem | null;
   inspectingCore: boolean;
   uiBlocking: boolean;
+  autoTour: boolean;
   gameMode: boolean;
+  practiceMode: boolean;
+  gameDifficulty: GameDifficulty;
   cameraControlRef: React.MutableRefObject<CameraControlHandle | null>;
   gameControlRef: React.MutableRefObject<GameControlHandle | null>;
   onReachVoidDoor: () => void;
@@ -49,7 +53,10 @@ interface ExperienceProps {
   onSelectCore: () => void;
   onHoverChange: (target: HoverTarget | null) => void;
   onTelemetry: (telemetry: PlayerTelemetry) => void;
+  onAutoTourZoneEnd: () => void;
+  onUserInterruptTour: () => void;
   onGameStateChange: (snapshot: GameStateSnapshot) => void;
+  onPracticeProgress: (hits: number) => void;
   onGameHitMarker: () => void;
   onGameDamageFlash: () => void;
 }
@@ -69,7 +76,10 @@ export function Experience({
   selectedArtwork,
   inspectingCore,
   uiBlocking,
+  autoTour,
   gameMode,
+  practiceMode,
+  gameDifficulty,
   cameraControlRef,
   gameControlRef,
   onReachVoidDoor,
@@ -82,7 +92,10 @@ export function Experience({
   onSelectCore,
   onHoverChange,
   onTelemetry,
+  onAutoTourZoneEnd,
+  onUserInterruptTour,
   onGameStateChange,
+  onPracticeProgress,
   onGameHitMarker,
   onGameDamageFlash,
 }: ExperienceProps) {
@@ -170,10 +183,13 @@ export function Experience({
         selectedArtwork={selectedArtwork}
         inspectingCore={inspectingCore}
         uiBlocking={uiBlocking}
+        autoTour={autoTour}
         controlRef={cameraControlRef}
         onReachVoidDoor={onReachVoidDoor}
         onEnterHubFromVoid={onEnterHubFromVoid}
         onReachBranchMidDoor={onOpenMidDoor}
+        onAutoTourZoneEnd={onAutoTourZoneEnd}
+        onUserInterruptTour={onUserInterruptTour}
         onTelemetry={onTelemetry}
       />
 
@@ -249,12 +265,15 @@ export function Experience({
         onHoverChange={onHoverChange}
       />
 
-      {/* Playable 3D Geometric Defense Arcade Mode */}
+      {/* Playable 3D Geometric Defense Arcade Mode + Safe Training Practice Range */}
       <GameArena
-        active={gameMode}
+        active={gameMode || practiceMode}
+        practiceMode={practiceMode}
+        difficulty={gameDifficulty}
         zone={zone}
         gameControlRef={gameControlRef}
         onStateChange={onGameStateChange}
+        onPracticeProgress={onPracticeProgress}
         onHitMarker={onGameHitMarker}
         onDamageFlash={onGameDamageFlash}
         onRecoil={handleRecoil}

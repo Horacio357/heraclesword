@@ -20,6 +20,8 @@ interface PersistedGalleryPayload {
       | 'subtitle'
       | 'year'
       | 'description'
+      | 'tags'
+      | 'galleryImages'
       | 'visible'
       | 'imageUrl'
       | 'videoUrl'
@@ -158,6 +160,8 @@ export async function loadGalleryState(): Promise<GalleryContentState> {
             subtitle: ov.subtitle ?? base.subtitle,
             year: ov.year ?? base.year,
             description: ov.description ?? base.description,
+            tags: ov.tags ?? base.tags,
+            galleryImages: ov.galleryImages ?? base.galleryImages,
             visible: ov.visible ?? true,
             imageUrl: ov.imageUrl ?? base.imageUrl,
             videoUrl: resolvedVideoUrl ?? base.videoUrl,
@@ -204,6 +208,8 @@ export async function saveGalleryState(state: GalleryContentState): Promise<void
       subtitle: a.subtitle,
       year: a.year,
       description: a.description,
+      tags: a.tags,
+      galleryImages: a.galleryImages,
       visible: a.visible ?? true,
       imageUrl: a.imageUrl,
       videoUrl: a.videoUrl?.startsWith('blob:') ? undefined : a.videoUrl,

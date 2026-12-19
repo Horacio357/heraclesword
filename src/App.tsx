@@ -10,6 +10,7 @@ import type {
   ProximityAction,
   SectionMeta,
   SiteIdentity,
+  TrainingStepId,
   ZoneId,
 } from './types/scene';
 import {
@@ -25,6 +26,7 @@ import type { CameraControlHandle } from './components/scene/CameraRig';
 import type { GameControlHandle } from './components/scene/game/GameArena';
 import { HUD } from './components/ui/HUD';
 import { GameHUD } from './components/ui/GameHUD';
+import { TrainingOverlay } from './components/ui/TrainingOverlay';
 import { ArtworkModal } from './components/ui/ArtworkModal';
 import { CoreModal } from './components/ui/CoreModal';
 import { AdminDashboard } from './components/admin/AdminDashboard';
@@ -57,6 +59,8 @@ const INITIAL_GAME_STATE: GameStateSnapshot = {
   bannerAccent: '#ff6a2b',
 };
 
+const TRAINING_SEEN_KEY = 'zektor_training_seen';
+
 export default function App() {
   const device = useDeviceProfile();
 
@@ -80,6 +84,22 @@ export default function App() {
   const [hitFlash, setHitFlash] = useState(false);
   const [damageFlash, setDamageFlash] = useState(false);
 
+  const [photoMode, setPhotoMode] = useState(false);
+  const [autoTour, setAutoTour] = useState(false);
+
+  const [trainingActive, setTrainingActive] = useState(false);
+  const [trainingStep, setTrainingStep] = useState<TrainingStepId>('walk');
+  const [practiceHits, setPracticeHits] = useState(0);
+  const [lookLeftDone, setLookLeftDone] = useState(false);
+  const [lookRightDone, setLookRightDone] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && Boolean(window.localStorage.getItem(TRAINING_SEEN_KEY));
+    } catch {
+      return false;
+    }
+  });
+
   const [hoverTarget, setHoverTarget] = useState<HoverTarget | null>(null);
   const [isMuted, setIsMuted] = useState(true);
   const [highFx, setHighFx] = useState(true);
@@ -98,6 +118,7 @@ export default function App() {
   const hitTimerRef = useRef<number | null>(null);
   const dmgTimerRef = useRef<number | null>(null);
   const prevUnlockedRef = useRef(false);
+  const inspectedDuringTrainingRef = useRef(false);
 
   // Hydrate persistent gallery state & videos from IndexedDB on startup
   useEffect(() => {
@@ -349,9 +370,12 @@ export default function App() {
     [branchCUnlocked, openDoor]
   );
 
+  const practiceMode = trainingActive && trainingStep === 'shoot';
+
   const handleSelectArtwork = useCallback(
     (artwork: ArtworkItem) => {
-      if (gameMode) return;
+      if (gameMode || practiceMode) return;
+      setAutoTour(false);
       setHoverTarget(null);
       setInspectingCore(false);
       setSelectedArtworkId(artwork.id);
@@ -361,23 +385,31 @@ export default function App() {
         next.add(artwork.id);
         return next;
       });
+      if (trainingActive && trainingStep === 'inspect') {
+        inspectedDuringTrainingRef.current = true;
+      }
       soundEngine.playInspect(true);
     },
-    [gameMode]
+    [gameMode, practiceMode, trainingActive, trainingStep]
   );
 
   const handleCloseArtwork = useCallback(() => {
     setSelectedArtworkId(null);
     soundEngine.playInspect(false);
-  }, []);
+    if (trainingActive && trainingStep === 'inspect' && inspectedDuringTrainingRef.current) {
+      setPracticeHits(0);
+      setTrainingStep('shoot');
+    }
+  }, [trainingActive, trainingStep]);
 
   const handleSelectCore = useCallback(() => {
-    if (gameMode) return;
+    if (gameMode || practiceMode) return;
+    setAutoTour(false);
     setHoverTarget(null);
     setSelectedArtworkId(null);
     setInspectingCore(true);
     soundEngine.playInspect(true);
-  }, [gameMode]);
+  }, [gameMode, practiceMode]);
 
   const handleCloseCore = useCallback(() => {
     setInspectingCore(false);
@@ -405,10 +437,29 @@ export default function App() {
           ...prev.sections,
           [branch]: { ...prev.sections[branch], ...patch },
         },
+        artworks:
+          patch.accent && (branch === 'branchA' || branch === 'branchB')
+            ? prev.artworks.map((a) => (a.zone === branch ? { ...a, accent: patch.accent! } : a))
+            : prev.artworks,
       }));
     },
     []
   );
+
+  const handleApplyPreset = useCallback((nextSections: Record<EditableBranchId, SectionMeta>) => {
+    setContent((prev) => ({
+      ...prev,
+      sections: {
+        branchA: { ...nextSections.branchA },
+        branchB: { ...nextSections.branchB },
+        branchC: { ...nextSections.branchC },
+      },
+      artworks: prev.artworks.map((a) => ({
+        ...a,
+        accent: a.zone === 'branchA' ? nextSections.branchA.accent : nextSections.branchB.accent,
+      })),
+    }));
+  }, []);
 
   const handleUpdateArtwork = useCallback((id: string, patch: Partial<ArtworkItem>) => {
     setContent((prev) => ({
@@ -430,6 +481,8 @@ export default function App() {
         subtitle: src.subtitle,
         year: src.year,
         description: src.description,
+        tags: src.tags,
+        galleryImages: src.galleryImages,
         visible: src.visible,
         imageUrl: src.imageUrl,
         videoUrl: src.videoUrl,
@@ -462,16 +515,206 @@ export default function App() {
     setContent(getDefaultGalleryState());
   }, []);
 
+  // ================= TRAINING MODE STATE MACHINE =================
+  const markTrainingSeen = useCallback(() => {
+    setWelcomeDismissed(true);
+    try {
+      window.localStorage.setItem(TRAINING_SEEN_KEY, '1');
+    } catch {
+      /* ignore storage restrictions */
+    }
+  }, []);
+
+  const handleStartTraining = useCallback(() => {
+    markTrainingSeen();
+    clearPendingTransition();
+    setGameMode(false);
+    setAutoTour(false);
+    setPhotoMode(false);
+    setSelectedArtworkId(null);
+    setInspectingCore(false);
+    setHoverTarget(null);
+
+    setTrainingActive(true);
+    setTrainingStep('walk');
+    setPracticeHits(0);
+    setLookLeftDone(false);
+    setLookRightDone(false);
+    inspectedDuringTrainingRef.current = false;
+
+    setDoorsOpen((prev) => ({ ...prev, 'void-entry': false }));
+    setZone('void');
+    cameraControlRef.current?.resetForZone('void', 0, 0);
+  }, [markTrainingSeen]);
+
+  // Step 1 ('walk') -> Step 2 ('look') when entering Hub
+  useEffect(() => {
+    if (trainingActive && trainingStep === 'walk' && zone === 'hub') {
+      setTrainingStep('look');
+      soundEngine.playInspect(true);
+    }
+  }, [trainingActive, trainingStep, zone]);
+
+  // Step 2 ('look') -> Step 3 ('inspect') once player looks both left & right (or enters a branch)
+  useEffect(() => {
+    if (!trainingActive || trainingStep !== 'look') return;
+    if (zone === 'branchA' || zone === 'branchB') {
+      setLookLeftDone(true);
+      setLookRightDone(true);
+      setTrainingStep('inspect');
+      soundEngine.playInspect(true);
+      return;
+    }
+    if (telemetry.yaw > 0.45 && !lookLeftDone) {
+      setLookLeftDone(true);
+    }
+    if (telemetry.yaw < -0.45 && !lookRightDone) {
+      setLookRightDone(true);
+    }
+  }, [lookLeftDone, lookRightDone, telemetry.yaw, trainingActive, trainingStep, zone]);
+
+  useEffect(() => {
+    if (trainingActive && trainingStep === 'look' && lookLeftDone && lookRightDone) {
+      const t = window.setTimeout(() => {
+        setTrainingStep('inspect');
+        soundEngine.playInspect(true);
+      }, 380);
+      return () => window.clearTimeout(t);
+    }
+  }, [lookLeftDone, lookRightDone, trainingActive, trainingStep]);
+
+  const handlePracticeProgress = useCallback(
+    (hits: number) => {
+      setPracticeHits(hits);
+      if (trainingActive && trainingStep === 'shoot' && hits >= 3) {
+        soundEngine.playUnlockChime();
+        setTrainingStep('done');
+      }
+    },
+    [trainingActive, trainingStep]
+  );
+
+  const handleSkipTrainingStep = useCallback(() => {
+    if (!trainingActive) return;
+    if (trainingStep === 'walk') {
+      openDoor('void-entry');
+      setZone('hub');
+      cameraControlRef.current?.resetForZone('hub', 0.45, 0);
+      setTrainingStep('look');
+    } else if (trainingStep === 'look') {
+      openDoor('void-entry');
+      openDoor('hub-to-a');
+      setZone('branchA');
+      cameraControlRef.current?.resetForZone('branchA', 0.14, 0);
+      setTrainingStep('inspect');
+    } else if (trainingStep === 'inspect') {
+      setPracticeHits(0);
+      setTrainingStep('shoot');
+    } else if (trainingStep === 'shoot') {
+      soundEngine.playUnlockChime();
+      setTrainingStep('done');
+    }
+  }, [openDoor, trainingActive, trainingStep]);
+
+  const handleFinishTrainingToGallery = useCallback(() => {
+    setTrainingActive(false);
+  }, []);
+
+  const handleFinishTrainingToGame = useCallback(() => {
+    setTrainingActive(false);
+    setSelectedArtworkId(null);
+    setInspectingCore(false);
+    setHoverTarget(null);
+    setGameMode(true);
+  }, []);
+
+  const handleExitTraining = useCallback(() => {
+    setTrainingActive(false);
+  }, []);
+
+  // ================= AUTO-TOUR (AUTOPILOT) CONTROLLER =================
+  const handleToggleAutoTour = useCallback(() => {
+    setAutoTour((prev) => {
+      const next = !prev;
+      if (next) {
+        setGameMode(false);
+        setTrainingActive(false);
+        setSelectedArtworkId(null);
+        setInspectingCore(false);
+        setHoverTarget(null);
+        if (zone === 'branchC' && telemetry.progress > 0.85) {
+          setDoorsOpen((d) => ({ ...d, 'void-entry': false }));
+          setZone('void');
+          cameraControlRef.current?.resetForZone('void', 0, 0);
+        }
+      }
+      return next;
+    });
+  }, [telemetry.progress, zone]);
+
+  const handleAutoTourZoneEnd = useCallback(() => {
+    if (!autoTour) return;
+    if (zone === 'void') {
+      handleEnterHubFromVoid();
+      return;
+    }
+    if (zone === 'hub') {
+      enterBranch('branchA');
+      return;
+    }
+    if (zone === 'branchA') {
+      openDoor('hub-to-b');
+      setZone('branchB');
+      cameraControlRef.current?.resetForZone('branchB', 0.05, 0);
+      return;
+    }
+    if (zone === 'branchB') {
+      if (branchCUnlocked) {
+        openDoor('hub-to-c');
+        setZone('branchC');
+        cameraControlRef.current?.resetForZone('branchC', 0.05, 0);
+      } else {
+        setZone('hub');
+        cameraControlRef.current?.resetForZone('hub', 0.2, 0);
+        setAutoTour(false);
+      }
+      return;
+    }
+    if (zone === 'branchC') {
+      setZone('hub');
+      cameraControlRef.current?.resetForZone('hub', 0.2, 0);
+      setAutoTour(false);
+    }
+  }, [autoTour, branchCUnlocked, enterBranch, handleEnterHubFromVoid, openDoor, zone]);
+
+  const handleUserInterruptTour = useCallback(() => {
+    setAutoTour(false);
+  }, []);
+
   const branchArtworks = useMemo(() => {
     if (!selectedArtwork) return [];
     return artworks.filter((a) => a.zone === selectedArtwork.zone && a.visible !== false);
   }, [artworks, selectedArtwork]);
 
-  const uiBlocking = Boolean(selectedArtwork || inspectingCore || adminMode);
+  const uiBlocking = Boolean(
+    selectedArtwork || inspectingCore || adminMode || (trainingActive && trainingStep === 'done')
+  );
+
+  const showWelcomePrompt =
+    dbLoaded &&
+    identity.autoPromptTraining &&
+    !welcomeDismissed &&
+    !trainingActive &&
+    !gameMode &&
+    !adminMode &&
+    !photoMode &&
+    !autoTour &&
+    !selectedArtwork &&
+    !inspectingCore;
 
   // Contextual [E] / TAP proximity action
   const proximityAction = useMemo<ProximityAction | null>(() => {
-    if (uiBlocking) return null;
+    if (uiBlocking || practiceMode) return null;
 
     if (zone === 'void' && telemetry.progress > 0.48) {
       return {
@@ -553,6 +796,7 @@ export default function App() {
     handleSelectArtwork,
     handleSelectCore,
     identity.coreTitle,
+    practiceMode,
     sections,
     telemetry.progress,
     telemetry.x,
@@ -566,6 +810,9 @@ export default function App() {
     setGameMode((prev) => {
       const next = !prev;
       if (next) {
+        setTrainingActive(false);
+        setAutoTour(false);
+        setPhotoMode(false);
         setSelectedArtworkId(null);
         setInspectingCore(false);
         setHoverTarget(null);
@@ -598,25 +845,32 @@ export default function App() {
     dmgTimerRef.current = window.setTimeout(() => setDamageFlash(false), 320);
   }, [triggerHaptic]);
 
-  // Global [E] / [Enter] proximity shortcut + [Space] Fire / [ESC] Exit in Combat Mode
+  // Global [H] Photo Mode + [E]/[Enter] proximity + [Space] Fire / [ESC] Exit in Combat/Practice
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (gameMode && !adminMode) {
+      if (!adminMode && !selectedArtwork && !inspectingCore && e.code === 'KeyH') {
+        e.preventDefault();
+        setPhotoMode((prev) => !prev);
+        return;
+      }
+
+      if ((gameMode || practiceMode) && !adminMode) {
         if (e.code === 'Space' && !gameState.gameOver) {
           e.preventDefault();
           gameControlRef.current?.fireFromReticle();
           return;
         }
         if (e.code === 'Escape') {
-          setGameMode(false);
+          if (gameMode) setGameMode(false);
+          else if (trainingActive) setTrainingActive(false);
           return;
         }
       }
 
-      if (uiBlocking || gameMode || !proximityAction) return;
+      if (uiBlocking || gameMode || practiceMode || !proximityAction) return;
       if (e.code === 'KeyE' || e.code === 'Enter') {
         e.preventDefault();
         proximityAction.execute();
@@ -624,13 +878,25 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [adminMode, gameMode, gameState.gameOver, proximityAction, uiBlocking]);
+  }, [
+    adminMode,
+    gameMode,
+    gameState.gameOver,
+    inspectingCore,
+    practiceMode,
+    proximityAction,
+    selectedArtwork,
+    trainingActive,
+    uiBlocking,
+  ]);
 
   const handleHoldMove = useCallback((dir: -1 | 0 | 1) => {
+    if (dir !== 0) setAutoTour(false);
     cameraControlRef.current?.setContinuousMove(dir);
   }, []);
 
   const handleHoldTurn = useCallback((dir: -1 | 0 | 1) => {
+    if (dir !== 0) setAutoTour(false);
     cameraControlRef.current?.setContinuousTurn(dir);
   }, []);
 
@@ -645,6 +911,7 @@ export default function App() {
         content={content}
         onUpdateIdentity={handleUpdateIdentity}
         onUpdateSection={handleUpdateSection}
+        onApplyPreset={handleApplyPreset}
         onUpdateArtwork={handleUpdateArtwork}
         onSwapArtworks={handleSwapArtworks}
         onImportState={handleImportState}
@@ -671,7 +938,10 @@ export default function App() {
         selectedArtwork={selectedArtwork}
         inspectingCore={inspectingCore}
         uiBlocking={uiBlocking}
+        autoTour={autoTour}
         gameMode={gameMode}
+        practiceMode={practiceMode}
+        gameDifficulty={identity.gameDifficulty}
         cameraControlRef={cameraControlRef}
         gameControlRef={gameControlRef}
         onReachVoidDoor={handleReachVoidDoor}
@@ -684,7 +954,10 @@ export default function App() {
         onSelectCore={handleSelectCore}
         onHoverChange={setHoverTarget}
         onTelemetry={setTelemetry}
+        onAutoTourZoneEnd={handleAutoTourZoneEnd}
+        onUserInterruptTour={handleUserInterruptTour}
         onGameStateChange={setGameState}
+        onPracticeProgress={handlePracticeProgress}
         onGameHitMarker={handleGameHitMarker}
         onGameDamageFlash={handleGameDamageFlash}
       />
@@ -699,37 +972,72 @@ export default function App() {
         branchCUnlocked={branchCUnlocked}
         unlockBannerVisible={unlockBannerVisible}
         hoverTarget={hoverTarget}
-        proximityAction={gameMode ? null : proximityAction}
+        proximityAction={gameMode || practiceMode ? null : proximityAction}
         isInspecting={Boolean(selectedArtwork || inspectingCore)}
         gameMode={gameMode}
+        practiceMode={practiceMode}
+        showGameButton={identity.showGameButton}
+        photoMode={photoMode}
+        autoTour={autoTour}
+        trainingActive={trainingActive}
         isMuted={isMuted}
         highFx={highFx}
         isMobile={device.isMobile}
         onToggleMute={handleToggleMute}
         onToggleFx={() => setHighFx((prev) => !prev)}
         onToggleGameMode={handleToggleGameMode}
+        onTogglePhotoMode={() => setPhotoMode((prev) => !prev)}
+        onToggleAutoTour={handleToggleAutoTour}
+        onStartTraining={handleStartTraining}
         onOpenAdmin={() => {
           setGameMode(false);
+          setAutoTour(false);
+          setTrainingActive(false);
           openAdmin();
         }}
-        onJumpZone={handleJumpZone}
+        onJumpZone={(z) => {
+          setAutoTour(false);
+          handleJumpZone(z);
+        }}
         onHoldMove={handleHoldMove}
         onHoldTurn={handleHoldTurn}
         onLookCenter={handleLookCenter}
       />
 
-      <GameHUD
-        state={gameState}
-        hitFlash={hitFlash}
-        damageFlash={damageFlash}
-        isMobile={device.isMobile}
-        onFire={() => {
-          triggerHaptic(10);
-          gameControlRef.current?.fireFromReticle();
-        }}
-        onRestart={() => gameControlRef.current?.restartGame()}
-        onExitGame={() => setGameMode(false)}
-      />
+      {!photoMode && (
+        <GameHUD
+          state={gameState}
+          hitFlash={hitFlash}
+          damageFlash={damageFlash}
+          isMobile={device.isMobile}
+          practiceMode={practiceMode}
+          onFire={() => {
+            triggerHaptic(10);
+            gameControlRef.current?.fireFromReticle();
+          }}
+          onRestart={() => gameControlRef.current?.restartGame()}
+          onExitGame={() => setGameMode(false)}
+        />
+      )}
+
+      {!photoMode && (
+        <TrainingOverlay
+          active={trainingActive}
+          step={trainingStep}
+          practiceHits={practiceHits}
+          lookLeftDone={lookLeftDone}
+          lookRightDone={lookRightDone}
+          isMobile={device.isMobile}
+          showGameButton={identity.showGameButton}
+          showWelcomePrompt={showWelcomePrompt}
+          onStartTraining={handleStartTraining}
+          onDismissWelcome={markTrainingSeen}
+          onSkipStep={handleSkipTrainingStep}
+          onFinishToGallery={handleFinishTrainingToGallery}
+          onFinishToGame={handleFinishTrainingToGame}
+          onExit={handleExitTraining}
+        />
+      )}
 
       <ArtworkModal
         artwork={selectedArtwork}

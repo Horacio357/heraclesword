@@ -6,6 +6,7 @@ interface GameHUDProps {
   hitFlash: boolean;
   damageFlash: boolean;
   isMobile: boolean;
+  practiceMode?: boolean;
   onFire: () => void;
   onRestart: () => void;
   onExitGame: () => void;
@@ -16,6 +17,7 @@ export function GameHUD({
   hitFlash,
   damageFlash,
   isMobile,
+  practiceMode = false,
   onFire,
   onRestart,
   onExitGame,
@@ -52,7 +54,8 @@ export function GameHUD({
         }}
       />
 
-      {/* Top-Center Combat Telemetry Bar + Boss HP + Active Power-Up */}
+      {/* Top-Center Combat Telemetry Bar + Boss HP + Active Power-Up (hidden in safe practiceMode) */}
+      {!practiceMode && (
       <div
         className="pointer-events-none fixed left-1/2 top-16 z-30 flex w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 flex-col items-center gap-2 sm:top-5"
         style={{ marginTop: 'env(safe-area-inset-top)' }}
@@ -170,6 +173,7 @@ export function GameHUD({
           </div>
         )}
       </div>
+      )}
 
       {/* Tactical Combat Crosshair + Hitmarker (×) */}
       {!state.gameOver && (

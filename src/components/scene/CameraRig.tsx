@@ -21,10 +21,13 @@ interface CameraRigProps {
   selectedArtwork: ArtworkItem | null;
   inspectingCore: boolean;
   uiBlocking: boolean;
+  autoTour: boolean;
   controlRef: React.MutableRefObject<CameraControlHandle | null>;
   onReachVoidDoor: () => void;
   onEnterHubFromVoid: () => void;
   onReachBranchMidDoor: (branch: 'branchA' | 'branchB') => void;
+  onAutoTourZoneEnd: () => void;
+  onUserInterruptTour: () => void;
   onTelemetry: (telemetry: PlayerTelemetry) => void;
 }
 
@@ -33,10 +36,13 @@ export function CameraRig({
   selectedArtwork,
   inspectingCore,
   uiBlocking,
+  autoTour,
   controlRef,
   onReachVoidDoor,
   onEnterHubFromVoid,
   onReachBranchMidDoor,
+  onAutoTourZoneEnd,
+  onUserInterruptTour,
   onTelemetry,
 }: CameraRigProps) {
   const { camera, scene, gl } = useThree();
@@ -74,12 +80,19 @@ export function CameraRig({
   const targetFogColor = useRef(new THREE.Color(ZONES.void.fogColor));
 
   const voidCrossLock = useRef(false);
+  const tourEndLock = useRef(false);
   const lastTelemetryTime = useRef(0);
   const activeZoneRef = useRef<ZoneId>(zone);
   const blockedRef = useRef<boolean>(uiBlocking);
+  const autoTourRef = useRef<boolean>(autoTour);
 
   activeZoneRef.current = zone;
   blockedRef.current = uiBlocking;
+  autoTourRef.current = autoTour;
+
+  useEffect(() => {
+    tourEndLock.current = false;
+  }, [zone, autoTour]);
 
   useEffect(() => {
     if (uiBlocking) {
@@ -119,9 +132,11 @@ export function CameraRig({
         );
       },
       setContinuousMove: (dir: -1 | 0 | 1) => {
+        if (dir !== 0 && autoTourRef.current) onUserInterruptTour();
         continuousMove.current = dir;
       },
       setContinuousTurn: (dir: -1 | 0 | 1) => {
+        if (dir !== 0 && autoTourRef.current) onUserInterruptTour();
         continuousTurn.current = dir;
       },
       triggerDoorRumble: () => {
@@ -140,7 +155,7 @@ export function CameraRig({
     return () => {
       controlRef.current = null;
     };
-  }, [controlRef]);
+  }, [controlRef, onUserInterruptTour]);
 
   // Input listeners with intuitive direct FPS look on touch/mouse & clean axis separation
   useEffect(() => {
@@ -149,6 +164,7 @@ export function CameraRig({
     const handleWheel = (e: WheelEvent) => {
       if (blockedRef.current) return;
       e.preventDefault();
+      if (autoTourRef.current) onUserInterruptTour();
       const speed = activeZoneRef.current === 'void' ? 0.00055 : 0.00045;
       const next = targetProgress.current + e.deltaY * speed;
       targetProgress.current = THREE.MathUtils.clamp(next, 0, 1);
@@ -174,8 +190,11 @@ export function CameraRig({
         lastPointer.current = { x: e.clientX, y: e.clientY };
         dragDistance.current += Math.hypot(dx, dy);
 
+        if (dragDistance.current > 14 && autoTourRef.current) {
+          onUserInterruptTour();
+        }
+
         const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
-        // Direct FPS look: swiping/dragging RIGHT turns camera RIGHT (-yaw), LEFT turns LEFT (+yaw)
         const yawSens = e.pointerType === 'touch' ? 0.0058 : 0.0042;
         targetLateralYaw.current = THREE.MathUtils.clamp(
           targetLateralYaw.current - dx * yawSens,
@@ -183,8 +202,6 @@ export function CameraRig({
           maxYaw
         );
 
-        // In State 0 (White Void), allow natural vertical scroll-swipe up to advance toward the door
-        // Inside corridors/combat, keep screen drag 100% dedicated to aiming/looking (no accidental walking!)
         if (
           e.pointerType === 'touch' &&
           activeZoneRef.current === 'void' &&
@@ -203,7 +220,6 @@ export function CameraRig({
       isDragging.current = false;
     };
 
-    // Capture-phase click guard: prevent accidental door/artwork/shot clicks after swiping/dragging
     const handleClickCapture = (e: MouseEvent) => {
       if (dragDistance.current > 10) {
         e.stopPropagation();
@@ -215,6 +231,14 @@ export function CameraRig({
       if (blockedRef.current) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (
+        autoTourRef.current &&
+        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(
+          e.code
+        )
+      ) {
+        onUserInterruptTour();
+      }
       keysHeld.current.add(e.code);
     };
 
@@ -239,7 +263,7 @@ export function CameraRig({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [gl]);
+  }, [gl, onUserInterruptTour]);
 
   useEffect(() => {
     scene.background = bgColor.current;
@@ -254,35 +278,52 @@ export function CameraRig({
     const delta = Math.min(rawDelta, 0.05);
     const cfg = ZONES[zone];
 
-    // 1. Continuous movement & turning (Keyboard WASD/Arrows + Press-and-Hold touch buttons)
+    // 1. Auto-Tour cinematic glide OR manual continuous movement & turning
     if (!uiBlocking) {
-      const keys = keysHeld.current;
-      const moveSpeed = 0.36;
-      const turnSpeed = 1.75;
-
-      const moveDir =
-        (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
-        (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) +
-        continuousMove.current;
-
-      const turnDir =
-        (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) -
-        (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) +
-        continuousTurn.current;
-
-      if (moveDir !== 0) {
+      if (autoTour) {
+        const tourSpeed = zone === 'void' ? 0.14 : zone === 'branchC' ? 0.16 : 0.125;
         targetProgress.current = THREE.MathUtils.clamp(
-          targetProgress.current + Math.sign(moveDir) * moveSpeed * delta,
+          targetProgress.current + tourSpeed * delta,
           0,
           1
         );
-      }
-      if (turnDir !== 0) {
-        targetLateralYaw.current = THREE.MathUtils.clamp(
-          targetLateralYaw.current + Math.sign(turnDir) * turnSpeed * delta,
-          -cfg.maxLateralYaw,
-          cfg.maxLateralYaw
-        );
+        // Gentle panoramic sightseeing sweep while gliding
+        const sweepAmp = zone === 'void' ? 0.06 : zone === 'hub' ? 0.34 : 0.28;
+        targetLateralYaw.current = Math.sin(state.clock.elapsedTime * 0.65) * sweepAmp;
+
+        if (currentProgress.current >= 0.96 && zone !== 'void' && !tourEndLock.current) {
+          tourEndLock.current = true;
+          onAutoTourZoneEnd();
+        }
+      } else {
+        const keys = keysHeld.current;
+        const moveSpeed = 0.36;
+        const turnSpeed = 1.75;
+
+        const moveDir =
+          (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+          (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) +
+          continuousMove.current;
+
+        const turnDir =
+          (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) -
+          (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) +
+          continuousTurn.current;
+
+        if (moveDir !== 0) {
+          targetProgress.current = THREE.MathUtils.clamp(
+            targetProgress.current + Math.sign(moveDir) * moveSpeed * delta,
+            0,
+            1
+          );
+        }
+        if (turnDir !== 0) {
+          targetLateralYaw.current = THREE.MathUtils.clamp(
+            targetLateralYaw.current + Math.sign(turnDir) * turnSpeed * delta,
+            -cfg.maxLateralYaw,
+            cfg.maxLateralYaw
+          );
+        }
       }
     }
 

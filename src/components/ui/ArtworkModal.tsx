@@ -18,10 +18,12 @@ export function ArtworkModal({
 }: ArtworkModalProps) {
   const [imgError, setImgError] = useState(false);
   const [videoError, setVideoError] = useState(false);
+  const [slideIdx, setSlideIdx] = useState(0);
 
   useEffect(() => {
     setImgError(false);
     setVideoError(false);
+    setSlideIdx(0);
   }, [artwork?.id, artwork?.imageUrl, artwork?.videoUrl]);
 
   // Close with ESC and support arrow navigation between branch artworks
@@ -56,10 +58,38 @@ export function ArtworkModal({
     );
   }, [artwork]);
 
+  const mediaSlides = useMemo(() => {
+    if (!artwork) return [] as { kind: 'video' | 'image'; src: string }[];
+    const slides: { kind: 'video' | 'image'; src: string }[] = [];
+    const hasVideo = Boolean(artwork.videoUrl && !videoError);
+    const hasPrimaryImage = Boolean(artwork.imageUrl && !imgError);
+
+    if (hasVideo && artwork.videoUrl) {
+      slides.push({ kind: 'video', src: artwork.videoUrl });
+      if (hasPrimaryImage && artwork.imageUrl) {
+        slides.push({ kind: 'image', src: artwork.imageUrl });
+      }
+    } else if (hasPrimaryImage && artwork.imageUrl) {
+      slides.push({ kind: 'image', src: artwork.imageUrl });
+    } else {
+      slides.push({ kind: 'image', src: fallbackUrl });
+    }
+
+    if (artwork.galleryImages && artwork.galleryImages.length > 0) {
+      for (const extra of artwork.galleryImages) {
+        if (extra && extra.trim().length > 0) {
+          slides.push({ kind: 'image', src: extra });
+        }
+      }
+    }
+    return slides;
+  }, [artwork, fallbackUrl, imgError, videoError]);
+
   if (!artwork) return null;
 
-  const hasVideo = Boolean(artwork.videoUrl && !videoError);
-  const displaySrc = artwork.imageUrl && !imgError ? artwork.imageUrl : fallbackUrl;
+  const safeSlideIdx = Math.min(slideIdx, Math.max(0, mediaSlides.length - 1));
+  const activeSlide = mediaSlides[safeSlideIdx] ?? { kind: 'image' as const, src: fallbackUrl };
+  const hasCarousel = mediaSlides.length > 1;
   const currentIndex = branchArtworks.findIndex((a) => a.id === artwork.id);
 
   const handlePrev = () => {
@@ -71,6 +101,14 @@ export function ArtworkModal({
   const handleNext = () => {
     const next = branchArtworks[(currentIndex + 1) % branchArtworks.length];
     if (next) onSelectArtwork(next);
+  };
+
+  const handlePrevSlide = () => {
+    setSlideIdx((prev) => (prev - 1 + mediaSlides.length) % mediaSlides.length);
+  };
+
+  const handleNextSlide = () => {
+    setSlideIdx((prev) => (prev + 1) % mediaSlides.length);
   };
 
   return (
@@ -91,44 +129,106 @@ export function ArtworkModal({
           style={{ backgroundColor: artwork.accent }}
         />
 
-        {/* High-res Artwork Media Area (Video or Image) */}
-        <div className="relative flex flex-1 items-center justify-center bg-black/65 p-4 sm:p-6">
-          {hasVideo ? (
-            <video
-              key={artwork.videoUrl}
-              src={artwork.videoUrl}
-              controls
-              autoPlay
-              loop
-              playsInline
-              onError={() => setVideoError(true)}
-              className="max-h-[46vh] w-full rounded border border-white/10 object-contain shadow-xl md:max-h-[72vh]"
-            />
-          ) : (
-            <img
-              src={displaySrc}
-              alt={artwork.title}
-              onError={() => setImgError(true)}
-              className="max-h-[46vh] w-full rounded border border-white/10 object-contain shadow-xl md:max-h-[72vh]"
-            />
+        {/* High-res Artwork Media Area (Video or Multi-Image Carousel) */}
+        <div className="relative flex flex-1 flex-col items-center justify-center bg-black/65 p-4 sm:p-6">
+          <div className="relative flex w-full flex-1 items-center justify-center">
+            {activeSlide.kind === 'video' ? (
+              <video
+                key={activeSlide.src}
+                src={activeSlide.src}
+                controls
+                autoPlay
+                loop
+                playsInline
+                onError={() => setVideoError(true)}
+                className="max-h-[42vh] w-full rounded border border-white/10 object-contain shadow-xl md:max-h-[64vh]"
+              />
+            ) : (
+              <img
+                src={activeSlide.src}
+                alt={`${artwork.title} — vista ${safeSlideIdx + 1}`}
+                onError={() => {
+                  if (safeSlideIdx === 0) setImgError(true);
+                }}
+                className="max-h-[42vh] w-full rounded border border-white/10 object-contain shadow-xl md:max-h-[64vh]"
+              />
+            )}
+
+            {hasCarousel && (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePrevSlide}
+                  className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-sm transition hover:bg-black/90"
+                  aria-label="Imagen anterior del carrusel"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextSlide}
+                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-sm transition hover:bg-black/90"
+                  aria-label="Siguiente imagen del carrusel"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Thumbnail strip when multiple slides exist */}
+          {hasCarousel && (
+            <div className="mt-3 flex max-w-full items-center gap-2 overflow-x-auto pb-1">
+              {mediaSlides.map((slide, idx) => {
+                const isSelected = idx === safeSlideIdx;
+                return (
+                  <button
+                    key={`${slide.kind}-${idx}`}
+                    type="button"
+                    onClick={() => setSlideIdx(idx)}
+                    className={`relative h-11 w-16 shrink-0 overflow-hidden rounded border transition ${
+                      isSelected
+                        ? 'border-white ring-1 ring-white/50'
+                        : 'border-white/15 opacity-55 hover:opacity-90'
+                    }`}
+                    aria-label={`Ver diapositiva ${idx + 1}`}
+                  >
+                    {slide.kind === 'video' ? (
+                      <div className="flex h-full w-full items-center justify-center bg-zinc-900 font-mono text-[9px] uppercase text-amber-300">
+                        <Film className="h-3.5 w-3.5" />
+                      </div>
+                    ) : (
+                      <img src={slide.src} alt="" className="h-full w-full object-cover" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           )}
 
           {/* Media badge & index */}
-          <div className="absolute bottom-3 left-4 flex items-center gap-2">
-            <span className="rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] tracking-widest text-zinc-400">
-              {String(currentIndex + 1).padStart(2, '0')} /{' '}
-              {String(branchArtworks.length).padStart(2, '0')}
-            </span>
-            {hasVideo && (
-              <span className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-200">
-                <Film className="h-3 w-3" /> Video
+          <div className="mt-2 flex w-full items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] tracking-widest text-zinc-400">
+                Obra {String(currentIndex + 1).padStart(2, '0')} /{' '}
+                {String(branchArtworks.length).padStart(2, '0')}
+              </span>
+              {activeSlide.kind === 'video' && (
+                <span className="inline-flex items-center gap-1 rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-200">
+                  <Film className="h-3 w-3" /> Video
+                </span>
+              )}
+            </div>
+            {hasCarousel && (
+              <span className="rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] tracking-widest text-zinc-300">
+                Vista {safeSlideIdx + 1} / {mediaSlides.length}
               </span>
             )}
           </div>
         </div>
 
         {/* Clean Reading Info Column */}
-        <div className="flex w-full flex-col justify-between border-t border-white/10 p-5 sm:p-7 md:w-[350px] md:border-l md:border-t-0">
+        <div className="flex w-full flex-col justify-between overflow-y-auto border-t border-white/10 p-5 sm:p-7 md:w-[350px] md:border-l md:border-t-0">
           <div>
             <div className="flex items-start justify-between gap-3">
               <span
@@ -164,6 +264,19 @@ export function ArtworkModal({
               <span className="opacity-40">·</span>
               <span>{artwork.year}</span>
             </div>
+
+            {artwork.tags && artwork.tags.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {artwork.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded border border-white/12 bg-white/5 px-2 py-0.5 font-mono text-[10px] tracking-wide text-zinc-300"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className="my-4 h-px w-full bg-white/10" />
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { GameStateSnapshot, PowerUpKind, ZoneId } from '../../../types/scene';
+import type { GameDifficulty, GameStateSnapshot, PowerUpKind, ZoneId } from '../../../types/scene';
 import { soundEngine } from '../../../audio/soundEngine';
 import { WeaponModel } from './WeaponModel';
 
@@ -12,9 +12,12 @@ export interface GameControlHandle {
 
 interface GameArenaProps {
   active: boolean;
+  practiceMode?: boolean;
+  difficulty: GameDifficulty;
   zone: ZoneId;
   gameControlRef: React.MutableRefObject<GameControlHandle | null>;
   onStateChange: (snapshot: GameStateSnapshot) => void;
+  onPracticeProgress?: (hits: number) => void;
   onHitMarker: () => void;
   onDamageFlash: () => void;
   onRecoil: (intensity?: number) => void;
@@ -299,14 +302,18 @@ function PowerUpOrb({
  * ========================================================================== */
 export function GameArena({
   active,
+  practiceMode = false,
+  difficulty,
   zone,
   gameControlRef,
   onStateChange,
+  onPracticeProgress,
   onHitMarker,
   onDamageFlash,
   onRecoil,
 }: GameArenaProps) {
   const { camera, gl, size } = useThree();
+  const practiceHitsRef = useRef(0);
 
   const nextId = useRef(1);
   const lastDirectShotTime = useRef(0);
@@ -531,6 +538,12 @@ export function GameArena({
 
       enemiesRef.current = enemiesRef.current.filter((e) => e.id !== enemy.id);
 
+      if (practiceMode) {
+        practiceHitsRef.current += 1;
+        onPracticeProgress?.(practiceHitsRef.current);
+        return;
+      }
+
       const s = statsRef.current;
       s.combo += 1;
       s.kills += 1;
@@ -718,6 +731,7 @@ export function GameArena({
     activePowerUpRef.current = null;
     powerUpTimerRef.current = 0;
     bossWaveSpawnedRef.current = 0;
+    practiceHitsRef.current = 0;
     spawnTimer.current = 0.35;
     powerUpSpawnTimer.current = 8.5;
 
@@ -736,13 +750,73 @@ export function GameArena({
       bossMaxHp: 0,
       activePowerUp: null,
       powerUpTimeLeft: 0,
-      bannerText: 'OLEADA 01 // DEFENSA ACTIVA',
-      bannerAccent: '#ff6a2b',
+      bannerText: practiceMode ? 'PRÁCTICA SEGURA // SIN DAÑO' : 'OLEADA 01 // DEFENSA ACTIVA',
+      bannerAccent: practiceMode ? '#38bdf8' : '#ff6a2b',
     };
     bannerTimerRef.current = 2.0;
+
+    // Spawn 3 calm holographic practice targets right ahead when in Training Practice Mode
+    if (practiceMode) {
+      camera.getWorldDirection(camForward);
+      forwardXZ.set(camForward.x, 0, camForward.z);
+      if (forwardXZ.lengthSq() < 0.001) forwardXZ.set(0, 0, -1);
+      else forwardXZ.normalize();
+      rightXZ.set(-forwardXZ.z, 0, forwardXZ.x);
+
+      const offsets: { lat: number; dist: number; y: number; color: string; kind: EnemyKind }[] = [
+        { lat: -1.45, dist: 7.4, y: 1.85, color: '#00e5ff', kind: 'orbital' },
+        { lat: 0, dist: 8.6, y: 2.05, color: '#ff4d2e', kind: 'fast' },
+        { lat: 1.45, dist: 7.4, y: 1.85, color: '#c084fc', kind: 'fast' },
+      ];
+
+      offsets.forEach((o, idx) => {
+        const pos = new THREE.Vector3()
+          .copy(camera.position)
+          .addScaledVector(forwardXZ, o.dist)
+          .addScaledVector(rightXZ, o.lat);
+        pos.y = o.y;
+
+        enemiesRef.current.push({
+          id: nextId.current++,
+          kind: o.kind,
+          hp: 1,
+          maxHp: 1,
+          points: 100,
+          color: o.color,
+          radius: 0.56,
+          speed: 0, // Safe hover — never crashes into player!
+          orbitAmpX: 0.32,
+          orbitAmpY: 0.2,
+          orbitFreq: 1.8,
+          phase: idx * 2.1,
+          age: 0,
+          hitFlash: 0,
+          basePos: pos.clone(),
+          worldPos: pos.clone(),
+          spinSpeed: [1.5, 2.0, 0.9],
+        });
+      });
+
+      // Spawn 1 glowing Overcharge Power-Up orb slightly above center for training
+      const orbPos = new THREE.Vector3()
+        .copy(camera.position)
+        .addScaledVector(forwardXZ, 6.8);
+      orbPos.y = 2.65;
+      powerUpsRef.current.push({
+        id: nextId.current++,
+        kind: 'overcharge',
+        color: '#38bdf8',
+        age: 0,
+        maxAge: 90,
+        basePos: orbPos.clone(),
+        worldPos: orbPos.clone(),
+        phase: 0,
+      });
+    }
+
     publishStats();
     bumpRender();
-  }, [bumpRender, publishStats]);
+  }, [bumpRender, camera, camForward, forwardXZ, practiceMode, publishStats, rightXZ]);
 
   useEffect(() => {
     if (active) {
@@ -765,7 +839,7 @@ export function GameArena({
       publishStats();
       bumpRender();
     }
-  }, [active, bumpRender, publishStats, restartGame]);
+  }, [active, practiceMode, bumpRender, publishStats, restartGame]);
 
   const handleDirectTapEnemy = useCallback(
     (enemy: EnemyEntity) => {
@@ -833,7 +907,8 @@ export function GameArena({
     (wave: number) => {
       const origin = computeSpawnOrigin(14.5, 16.0, 0.35);
       origin.y = 2.15;
-      const maxHp = 7 + wave;
+      const diffMult = difficulty === 'easy' ? 0.78 : difficulty === 'hard' ? 1.25 : 1.0;
+      const maxHp = Math.max(5, Math.round((7 + wave) * diffMult));
 
       enemiesRef.current.push({
         id: nextId.current++,
@@ -843,7 +918,7 @@ export function GameArena({
         points: 1000,
         color: '#f43f5e',
         radius: 1.05,
-        speed: 1.05 + Math.min(0.6, wave * 0.06),
+        speed: (1.05 + Math.min(0.6, wave * 0.06)) * diffMult,
         orbitAmpX: 1.15,
         orbitAmpY: 0.32,
         orbitFreq: 1.15,
@@ -861,7 +936,7 @@ export function GameArena({
       showBanner(`⚠ JEFE GEOMÉTRICO // OLEADA ${String(wave).padStart(2, '0')}`, '#f43f5e', 2.6);
       bumpRender();
     },
-    [bumpRender, computeSpawnOrigin, showBanner]
+    [bumpRender, computeSpawnOrigin, difficulty, showBanner]
   );
 
   const spawnPowerUp = useCallback(() => {
@@ -901,7 +976,8 @@ export function GameArena({
 
     const origin = computeSpawnOrigin(11.5, 15.5, 1);
     const isNarrow = zone === 'branchA' || zone === 'branchB';
-    const waveSpeedBoost = 1 + Math.min(0.85, (wave - 1) * 0.14);
+    const diffMult = difficulty === 'easy' ? 0.72 : difficulty === 'hard' ? 1.28 : 1.0;
+    const waveSpeedBoost = (1 + Math.min(0.85, (wave - 1) * 0.14)) * diffMult;
 
     const presets = {
       fast: {
@@ -961,7 +1037,7 @@ export function GameArena({
       ],
     });
     bumpRender();
-  }, [bumpRender, computeSpawnOrigin, zone]);
+  }, [bumpRender, computeSpawnOrigin, difficulty, zone]);
 
   // Main 60fps simulation + zero-allocation InstancedMesh & VFX Pool updates
   useFrame((state, rawDelta) => {
@@ -989,8 +1065,8 @@ export function GameArena({
       }
     }
 
-    // 2. Spawning (Boss every 3rd wave + regular sentinels + Power-Up orbs)
-    if (!statsRef.current.gameOver) {
+    // 2. Spawning (disabled during safe practiceMode — uses fixed 3 targets)
+    if (!practiceMode && !statsRef.current.gameOver) {
       const wave = statsRef.current.wave;
       const hasBoss = enemiesRef.current.some((e) => e.kind === 'boss');
       if (wave % 3 === 0 && bossWaveSpawnedRef.current < wave && !hasBoss) {
@@ -998,8 +1074,11 @@ export function GameArena({
         spawnBoss(wave);
       }
 
-      const maxConcurrent = Math.min(7, 3 + wave);
-      const interval = Math.max(0.68, 1.85 - (wave - 1) * 0.16);
+      const diffCapBonus = difficulty === 'hard' ? 2 : difficulty === 'easy' ? -1 : 0;
+      const diffRateMult = difficulty === 'hard' ? 0.8 : difficulty === 'easy' ? 1.3 : 1.0;
+      const maxConcurrent = Math.max(2, Math.min(8, 3 + wave + diffCapBonus));
+      const interval = Math.max(0.58, (1.85 - (wave - 1) * 0.16) * diffRateMult);
+
       spawnTimer.current -= scaledDelta;
       if (spawnTimer.current <= 0 && enemiesRef.current.length < maxConcurrent) {
         spawnEnemy();

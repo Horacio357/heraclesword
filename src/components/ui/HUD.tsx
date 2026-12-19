@@ -4,11 +4,15 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Camera,
   ChevronDown,
   Compass,
   Crosshair,
+  GraduationCap,
   Lock,
   Map as MapIcon,
+  Pause,
+  Play,
   RotateCcw,
   Sliders,
   Sparkles,
@@ -42,12 +46,20 @@ interface HUDProps {
   proximityAction: ProximityAction | null;
   isInspecting: boolean;
   gameMode: boolean;
+  practiceMode: boolean;
+  showGameButton: boolean;
+  photoMode: boolean;
+  autoTour: boolean;
+  trainingActive: boolean;
   isMuted: boolean;
   highFx: boolean;
   isMobile: boolean;
   onToggleMute: () => void;
   onToggleFx: () => void;
   onToggleGameMode: () => void;
+  onTogglePhotoMode: () => void;
+  onToggleAutoTour: () => void;
+  onStartTraining: () => void;
   onOpenAdmin: () => void;
   onJumpZone: (zone: ZoneId) => void;
   onHoldMove: (dir: -1 | 0 | 1) => void;
@@ -68,12 +80,20 @@ export function HUD({
   proximityAction,
   isInspecting,
   gameMode,
+  practiceMode,
+  showGameButton,
+  photoMode,
+  autoTour,
+  trainingActive,
   isMuted,
   highFx,
   isMobile,
   onToggleMute,
   onToggleFx,
   onToggleGameMode,
+  onTogglePhotoMode,
+  onToggleAutoTour,
+  onStartTraining,
   onOpenAdmin,
   onJumpZone,
   onHoldMove,
@@ -85,6 +105,30 @@ export function HUD({
   const cfg = ZONES[zone];
   const lightMode = zone === 'void';
   const isInBranch = zone === 'branchA' || zone === 'branchB' || zone === 'branchC';
+
+  // Photo Mode: hide all HUD chrome and leave only a discreet restore button
+  if (photoMode) {
+    return (
+      <div
+        className="pointer-events-none fixed right-3 top-3 z-40 sm:right-5 sm:top-5"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <button
+          type="button"
+          onClick={onTogglePhotoMode}
+          className={`pointer-events-auto flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider opacity-60 backdrop-blur-md transition hover:opacity-100 ${
+            lightMode
+              ? 'border-zinc-900/20 bg-white/75 text-zinc-900'
+              : 'border-white/20 bg-zinc-950/70 text-zinc-100'
+          }`}
+          title="Restaurar interfaz (H)"
+        >
+          <Camera className="h-3.5 w-3.5" />
+          <span>Salir Modo Foto [H]</span>
+        </button>
+      </div>
+    );
+  }
 
   const activeName =
     zone === 'branchA' || zone === 'branchB' || zone === 'branchC'
@@ -202,22 +246,58 @@ export function HUD({
             })}
           </div>
 
+          {/* Auto-Tour (Autopilot) Toggle */}
+          {!gameMode && !trainingActive && (
+            <button
+              type="button"
+              onClick={onToggleAutoTour}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] uppercase tracking-wider backdrop-blur-md transition active:scale-95 ${
+                autoTour
+                  ? 'border-cyan-400/65 bg-cyan-500/25 text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.35)] hover:bg-cyan-500/35'
+                  : btnClass
+              }`}
+              title={autoTour ? 'Pausar recorrido automático' : 'Iniciar recorrido automático cinematográfico'}
+            >
+              {autoTour ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{autoTour ? 'Pausar' : 'Tour'}</span>
+            </button>
+          )}
+
+          {/* Interactive Training Mode Button */}
+          {!gameMode && (
+            <button
+              type="button"
+              onClick={onStartTraining}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] uppercase tracking-wider backdrop-blur-md transition active:scale-95 ${
+                trainingActive
+                  ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
+                  : btnClass
+              }`}
+              title="Iniciar Modo Entrenamiento interactivo (30s)"
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Entrenar</span>
+            </button>
+          )}
+
           {/* Arcade Combat Mode Toggle */}
-          <button
-            type="button"
-            onClick={onToggleGameMode}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider backdrop-blur-md transition active:scale-95 ${
-              gameMode
-                ? 'border-rose-400/70 bg-rose-600/85 text-white shadow-[0_0_16px_rgba(244,63,94,0.45)] hover:bg-rose-500'
-                : lightMode
-                  ? 'border-amber-600/40 bg-amber-500/15 text-zinc-900 hover:bg-amber-500 hover:text-white'
-                  : 'border-amber-400/45 bg-amber-500/20 text-amber-200 hover:bg-amber-500 hover:text-zinc-950'
-            }`}
-            title={gameMode ? 'Salir del Modo Juego (ESC)' : 'Activar Modo Juego — Defensa Geométrica'}
-          >
-            <Crosshair className="h-3.5 w-3.5" />
-            <span>{gameMode ? 'Salir' : 'Jugar'}</span>
-          </button>
+          {(showGameButton || gameMode) && (
+            <button
+              type="button"
+              onClick={onToggleGameMode}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider backdrop-blur-md transition active:scale-95 ${
+                gameMode
+                  ? 'border-rose-400/70 bg-rose-600/85 text-white shadow-[0_0_16px_rgba(244,63,94,0.45)] hover:bg-rose-500'
+                  : lightMode
+                    ? 'border-amber-600/40 bg-amber-500/15 text-zinc-900 hover:bg-amber-500 hover:text-white'
+                    : 'border-amber-400/45 bg-amber-500/20 text-amber-200 hover:bg-amber-500 hover:text-zinc-950'
+              }`}
+              title={gameMode ? 'Salir del Modo Juego (ESC)' : 'Activar Modo Juego — Defensa Geométrica'}
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+              <span>{gameMode ? 'Salir' : 'Jugar'}</span>
+            </button>
+          )}
 
           {/* Full Admin Studio Button */}
           <button
@@ -230,6 +310,17 @@ export function HUD({
             <span className="hidden sm:inline">Admin</span>
           </button>
 
+          {/* Photo Mode Toggle */}
+          <button
+            type="button"
+            onClick={onTogglePhotoMode}
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] uppercase tracking-wider backdrop-blur-md transition ${btnClass}`}
+            title="Modo Foto — Ocultar interfaz (H)"
+            aria-label="Activar Modo Foto"
+          >
+            <Camera className="h-3.5 w-3.5" />
+          </button>
+
           {/* Visual FX Toggle */}
           <button
             type="button"
@@ -239,7 +330,7 @@ export function HUD({
             aria-label={highFx ? 'Modo gráfico alto' : 'Modo gráfico liviano'}
           >
             <Sparkles className={`h-3.5 w-3.5 ${highFx ? 'opacity-100' : 'opacity-45'}`} />
-            <span className="hidden md:inline">{highFx ? 'FX Alto' : 'FX Lite'}</span>
+            <span className="hidden xl:inline">{highFx ? 'FX Alto' : 'FX Lite'}</span>
           </button>
 
           {/* Audio Mute / Unmute */}
@@ -251,7 +342,7 @@ export function HUD({
             aria-label={isMuted ? 'Activar audio' : 'Silenciar audio'}
           >
             {isMuted ? <VolumeX className="h-4 w-4 opacity-70" /> : <Volume2 className="h-4 w-4" />}
-            <span className="hidden md:inline">{isMuted ? 'Audio Off' : 'Audio On'}</span>
+            <span className="hidden xl:inline">{isMuted ? 'Audio Off' : 'Audio On'}</span>
           </button>
         </div>
       </div>
@@ -283,7 +374,7 @@ export function HUD({
       )}
 
       {/* ================= CENTER RETICLE & CONTEXTUAL LABEL (Exploration Mode only) ================= */}
-      {!isInspecting && !gameMode && (
+      {!isInspecting && !gameMode && !practiceMode && (
         <div className="pointer-events-none fixed inset-0 flex items-center justify-center">
           <div className="relative flex flex-col items-center">
             <div
@@ -466,8 +557,16 @@ export function HUD({
             </div>
           </div>
 
-          {/* Bottom-center: Onboarding Prompts */}
-          {!isInspecting && !proximityAction && (
+          {/* Bottom-center: Auto-Tour Indicator or Onboarding Prompts */}
+          {!isInspecting && !proximityAction && autoTour && (
+            <div className="pointer-events-none mb-1 hidden flex-col items-center text-center md:flex">
+              <div className="rounded-full border border-cyan-400/35 bg-zinc-950/75 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-200 backdrop-blur-md">
+                Tour Automático · Tocá o scrolleá para tomar el control
+              </div>
+            </div>
+          )}
+
+          {!isInspecting && !proximityAction && !autoTour && !trainingActive && (
             <div className="pointer-events-none mb-1 hidden flex-col items-center text-center md:flex">
               {zone === 'void' && telemetry.progress < 0.65 && (
                 <div className="animate-scroll-hint flex flex-col items-center gap-1 text-zinc-700">

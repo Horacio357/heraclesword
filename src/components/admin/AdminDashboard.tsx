@@ -9,24 +9,30 @@ import {
   Eye,
   EyeOff,
   Film,
+  Gamepad2,
   Image as ImageIcon,
   Layers,
   LayoutDashboard,
   Lock,
+  Palette,
   Plus,
   RotateCcw,
   Shield,
   Sparkles,
+  Tag,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   ArtworkItem,
   EditableBranchId,
   GalleryContentState,
+  GameDifficulty,
   SectionMeta,
   SiteIdentity,
 } from '../../types/scene';
+import { THEME_PRESETS } from '../../data/maps';
 import { getProceduralArtDataUrl } from '../../three/textures';
 import {
   deleteMediaBlob,
@@ -38,6 +44,7 @@ interface AdminDashboardProps {
   content: GalleryContentState;
   onUpdateIdentity: (patch: Partial<SiteIdentity>) => void;
   onUpdateSection: (branch: EditableBranchId, patch: Partial<SectionMeta>) => void;
+  onApplyPreset: (sections: Record<EditableBranchId, SectionMeta>) => void;
   onUpdateArtwork: (id: string, patch: Partial<ArtworkItem>) => void;
   onSwapArtworks: (idA: string, idB: string) => void;
   onImportState: (imported: GalleryContentState) => void;
@@ -90,6 +97,7 @@ export function AdminDashboard({
   content,
   onUpdateIdentity,
   onUpdateSection,
+  onApplyPreset,
   onUpdateArtwork,
   onSwapArtworks,
   onImportState,
@@ -104,6 +112,7 @@ export function AdminDashboard({
 
   const [tab, setTab] = useState<AdminSectionTab>('overview');
   const [editingArtId, setEditingArtId] = useState<string>('arc-01');
+  const [tagsDraft, setTagsDraft] = useState<string>('');
   const [dragOver, setDragOver] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -118,11 +127,22 @@ export function AdminDashboard({
   // Select first artwork of branch when switching between branchA & branchB tabs
   useEffect(() => {
     if (tab === 'branchA' || tab === 'branchB') {
-      const first = artworks.find((a) => a.zone === tab);
-      if (first) setEditingArtId(first.id);
+      const inTab = artworks.some((a) => a.zone === tab && a.id === editingArtId);
+      if (!inTab) {
+        const first = artworks.find((a) => a.zone === tab);
+        if (first) setEditingArtId(first.id);
+      }
       setStatusMsg(null);
     }
-  }, [tab, artworks]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  // Sync comma-separated tags draft when selecting a different artwork slot
+  useEffect(() => {
+    const found = artworks.find((a) => a.id === editingArtId);
+    setTagsDraft((found?.tags ?? []).join(', '));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingArtId]);
 
   // Optional PIN Gate
   if (identity.adminPin && !pinVerified) {
@@ -219,6 +239,29 @@ export function AdminDashboard({
     }
   };
 
+  const handleAddGalleryImages = async (files: FileList) => {
+    if (!activeArt || files.length === 0) return;
+    setStatusMsg('Optimizando fotos para la galería...');
+    try {
+      const added: string[] = [];
+      for (const f of Array.from(files)) {
+        if (f.type.startsWith('image/')) {
+          added.push(await compressImageFile(f));
+        }
+      }
+      if (added.length > 0) {
+        const nextGallery = [...(activeArt.galleryImages ?? []), ...added];
+        onUpdateArtwork(activeArt.id, { galleryImages: nextGallery });
+        setStatusMsg(`Se agregaron ${added.length} foto(s) al carrusel de "${activeArt.title}".`);
+        void estimateStorageUsage().then(setStorage);
+      } else {
+        setStatusMsg('Seleccioná archivos de imagen (.jpg, .png, .webp).');
+      }
+    } catch {
+      setStatusMsg('Error procesando las imágenes de la galería.');
+    }
+  };
+
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragOver(false);
@@ -229,7 +272,7 @@ export function AdminDashboard({
   const buildExportJson = () =>
     JSON.stringify(
       {
-        version: 2,
+        version: 3,
         identity,
         sections,
         artworks: artworks.map(
@@ -241,6 +284,8 @@ export function AdminDashboard({
             subtitle,
             year,
             description,
+            tags,
+            galleryImages,
             visible,
             imageUrl,
             videoUrl,
@@ -254,6 +299,8 @@ export function AdminDashboard({
             subtitle,
             year,
             description,
+            tags,
+            galleryImages,
             visible: visible ?? true,
             imageUrl,
             videoUrl: videoUrl?.startsWith('blob:') ? '/artworks/video.mp4' : videoUrl,
@@ -277,7 +324,7 @@ export function AdminDashboard({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sector00-cms-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `zektor-cms-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -296,6 +343,8 @@ export function AdminDashboard({
               subtitle: match.subtitle ?? base.subtitle,
               year: match.year ?? base.year,
               description: match.description ?? base.description,
+              tags: match.tags ?? base.tags,
+              galleryImages: match.galleryImages ?? base.galleryImages,
               visible: match.visible ?? true,
               imageUrl: match.imageUrl,
               videoUrl: match.videoUrl,
@@ -639,6 +688,128 @@ export function AdminDashboard({
                   />
                 </div>
               </div>
+
+              {/* Experience & Game Controls */}
+              <div className="space-y-4 rounded-xl border border-white/10 bg-zinc-900/60 p-5">
+                <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-widest text-amber-300">
+                  <Gamepad2 className="h-4 w-4" /> Experiencia, Entrenamiento & Modo Juego
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="flex items-start justify-between gap-4 rounded-lg border border-white/10 bg-zinc-950/50 p-3.5">
+                    <div>
+                      <div className="font-mono text-xs font-semibold uppercase text-white">
+                        Mostrar Botón "Jugar"
+                      </div>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        Desactivalo si querés usar el sitio únicamente como galería o portfolio sobrio.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={identity.showGameButton}
+                      onChange={(e) => onUpdateIdentity({ showGameButton: e.target.checked })}
+                      className="mt-1 h-5 w-5 accent-amber-500"
+                    />
+                  </div>
+
+                  <div className="flex items-start justify-between gap-4 rounded-lg border border-white/10 bg-zinc-950/50 p-3.5">
+                    <div>
+                      <div className="font-mono text-xs font-semibold uppercase text-white">
+                        Invitación de Entrenamiento
+                      </div>
+                      <p className="mt-1 text-xs text-zinc-400">
+                        Muestra una tarjeta discreta en la primera visita ofreciendo la guía interactiva de 30s.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={identity.autoPromptTraining}
+                      onChange={(e) => onUpdateIdentity({ autoPromptTraining: e.target.checked })}
+                      className="mt-1 h-5 w-5 accent-cyan-400"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+                    Dificultad del Modo Juego (Velocidad de oleadas y Jefes)
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'easy', label: 'Suave', desc: 'Relajado' },
+                        { id: 'normal', label: 'Normal', desc: 'Equilibrado' },
+                        { id: 'hard', label: 'Intenso', desc: 'Rápido · Desafío' },
+                      ] as { id: GameDifficulty; label: string; desc: string }[]
+                    ).map((opt) => {
+                      const active = identity.gameDifficulty === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onUpdateIdentity({ gameDifficulty: opt.id })}
+                          className={`rounded-lg border px-3 py-2 text-left transition ${
+                            active
+                              ? 'border-amber-400/70 bg-amber-500/20 text-white'
+                              : 'border-white/10 bg-zinc-950/60 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                          }`}
+                        >
+                          <div className="font-mono text-xs font-semibold uppercase">{opt.label}</div>
+                          <div className="mt-0.5 text-[10px] opacity-75">{opt.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* 1-Click Theme Presets */}
+              <div className="space-y-4 rounded-xl border border-white/10 bg-zinc-900/60 p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-widest text-cyan-300">
+                    <Palette className="h-4 w-4" /> Presets de Temática (1 clic)
+                  </div>
+                  <span className="font-mono text-[10px] text-zinc-500">
+                    Actualiza nombres y acentos de Rama A, B y C
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {THEME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        onApplyPreset(preset.sections);
+                        setStatusMsg(`Preset "${preset.label}" aplicado a las 3 ramas.`);
+                      }}
+                      className="flex flex-col items-start gap-2 rounded-xl border border-white/10 bg-zinc-950/65 p-3.5 text-left transition hover:border-white/35 hover:bg-zinc-900"
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold text-white">
+                          {preset.label}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-3 w-3 rounded-full border border-white/30"
+                            style={{ backgroundColor: preset.sections.branchA.accent }}
+                          />
+                          <span
+                            className="h-3 w-3 rounded-full border border-white/30"
+                            style={{ backgroundColor: preset.sections.branchB.accent }}
+                          />
+                          <span
+                            className="h-3 w-3 rounded-full border border-white/30"
+                            style={{ backgroundColor: preset.sections.branchC.accent }}
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-zinc-400">{preset.description}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -898,6 +1069,58 @@ export function AdminDashboard({
                         className={inputClass}
                       />
                     </div>
+
+                    {/* Multi-Image Carousel Gallery Uploader */}
+                    <div className="rounded-lg border border-white/10 bg-zinc-950/60 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-300">
+                          Carrusel extra ({(activeArt.galleryImages ?? []).length})
+                        </span>
+                        <label className="flex cursor-pointer items-center gap-1 rounded border border-white/20 bg-white/10 px-2.5 py-1 font-mono text-[10px] uppercase text-white transition hover:bg-white/20">
+                          <Plus className="h-3 w-3" /> Agregar fotos
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              if (e.target.files) void handleAddGalleryImages(e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {activeArt.galleryImages && activeArt.galleryImages.length > 0 ? (
+                        <div className="mt-2.5 grid grid-cols-3 gap-2">
+                          {activeArt.galleryImages.map((src, idx) => (
+                            <div
+                              key={`${activeArt.id}-gal-${idx}`}
+                              className="group relative aspect-[16/10] overflow-hidden rounded border border-white/15 bg-black"
+                            >
+                              <img src={src} alt="" className="h-full w-full object-cover" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = (activeArt.galleryImages ?? []).filter(
+                                    (_, i) => i !== idx
+                                  );
+                                  onUpdateArtwork(activeArt.id, { galleryImages: next });
+                                }}
+                                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-zinc-200 transition hover:bg-rose-600 hover:text-white"
+                                aria-label="Eliminar foto del carrusel"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-[11px] text-zinc-500">
+                          Sumá fotos adicionales para navegarlas en carrusel al inspeccionar esta obra.
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   {/* Right: Copy & CTA Fields */}
@@ -950,6 +1173,27 @@ export function AdminDashboard({
                           className={inputClass}
                         />
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 flex items-center gap-1.5 font-mono text-[10px] uppercase text-zinc-400">
+                        <Tag className="h-3 w-3" /> Etiquetas / Tecnologías (separadas por coma)
+                      </label>
+                      <input
+                        type="text"
+                        value={tagsDraft}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setTagsDraft(raw);
+                          const parsed = raw
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          onUpdateArtwork(activeArt.id, { tags: parsed });
+                        }}
+                        placeholder="Ej: WebGL, Arquitectura, 3D, Shaders"
+                        className={inputClass}
+                      />
                     </div>
 
                     <div>

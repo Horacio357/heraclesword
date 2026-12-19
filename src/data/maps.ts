@@ -25,8 +25,61 @@ export const DEFAULT_IDENTITY: SiteIdentity = {
     { label: 'LinkedIn', url: 'https://linkedin.com' },
   ],
   alwaysUnlockBranchC: false,
+  showGameButton: true,
+  autoPromptTraining: true,
+  gameDifficulty: 'normal',
   adminPin: '',
 };
+
+export interface ThemePreset {
+  id: string;
+  label: string;
+  description: string;
+  sections: Record<EditableBranchId, SectionMeta>;
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: 'brutalist-doom',
+    label: 'Brutalista Doom',
+    description: 'Ámbar industrial + Cian clínico + Núcleo violeta',
+    sections: {
+      branchA: { name: 'ARCHIVO', subtitle: 'Bóveda Industrial · Rojo-Ámbar', accent: '#ff6a2b' },
+      branchB: { name: 'LABORATORIO', subtitle: 'Sala Limpia · Cian-Blanco', accent: '#00d4ff' },
+      branchC: { name: 'CÁMARA DEL NÚCLEO', subtitle: 'Santuario Central · Violeta-Ámbar', accent: '#c084fc' },
+    },
+  },
+  {
+    id: 'cyber-noir',
+    label: 'Cyber-Noir',
+    description: 'Neón carmesí + Turquesa + Oro sintético',
+    sections: {
+      branchA: { name: 'DISTRITO ROJO', subtitle: 'Protocolo Nocturno · Carmesí', accent: '#f43f5e' },
+      branchB: { name: 'RED NEURAL', subtitle: 'Nodos de Telemetría · Esmeralda', accent: '#2dd4bf' },
+      branchC: { name: 'ORÁCULO', subtitle: 'Núcleo Dorado · Manifiesto', accent: '#fbbf24' },
+    },
+  },
+  {
+    id: 'editorial-museum',
+    label: 'Museo Editorial',
+    description: 'Terracota cálido + Azul acero + Amatista sobrio',
+    sections: {
+      branchA: { name: 'COLECCIÓN I', subtitle: 'Obras & Estudios', accent: '#ea580c' },
+      branchB: { name: 'COLECCIÓN II', subtitle: 'Proyectos & Prototipos', accent: '#38bdf8' },
+      branchC: { name: 'MANIFIESTO', subtitle: 'Visión & Contacto', accent: '#a855f7' },
+    },
+  },
+  {
+    id: 'bio-cyan',
+    label: 'Bio-Laboratorio',
+    description: 'Ámbar solar + Cian glaciar + Verde cuántico',
+    sections: {
+      branchA: { name: 'BIOMA SOLAR', subtitle: 'Energía & Materia', accent: '#f59e0b' },
+      branchB: { name: 'CRIOGENIA', subtitle: 'Óptica & Precisión', accent: '#22d3ee' },
+      branchC: { name: 'SÍNTESIS', subtitle: 'Cámara Terminal', accent: '#34d399' },
+    },
+  },
+];
 
 /**
  * Metadatos personalizables por sección desde el Panel Admin.
@@ -158,6 +211,7 @@ export const ARTWORKS: ArtworkItem[] = [
     year: '2149',
     description:
       'Estudio en alzado de los pórticos de carga diseñados para absorber ondas sísmicas y diferenciales de presión atmosférica. Las juntas biseladas de acero oscuro guían los canales de evacuación térmica hacia el subsuelo.',
+    tags: ['Brutalismo', 'Arquitectura', 'Hormigón'],
     visible: true,
     ctaLabel: 'Ver ficha técnica',
     ctaUrl: '',
@@ -179,6 +233,7 @@ export const ARTWORKS: ArtworkItem[] = [
     year: '2151',
     description:
       'Registro técnico del anillo de refrigeración primaria instalado bajo el pasillo central. La codificación cromática ámbar señala las líneas de flujo de alta temperatura que recorren los muros perimetrales.',
+    tags: ['Ingeniería', 'Esquema', 'Energía'],
     visible: true,
     ctaLabel: 'Ver repositorio',
     ctaUrl: '',
@@ -200,6 +255,7 @@ export const ARTWORKS: ArtworkItem[] = [
     year: '2154',
     description:
       'Pieza central del Archivo. Documenta las cinco capas de blindaje vertical —inspiradas en compuertas de guillotina presurizadas— que aíslan cada corredor en caso de brecha estructural.',
+    tags: ['Bóveda', 'Compuertas', '3D'],
     visible: true,
     ctaLabel: 'Abrir demo',
     ctaUrl: '',
@@ -223,6 +279,7 @@ export const ARTWORKS: ArtworkItem[] = [
     year: '2152',
     description:
       'Patrón de referencia utilizado para alinear sensores lidar y cámaras de telemetría a lo largo del ala este. La alta reflectancia mate del recubrimiento reduce distorsiones especulares en entornos estériles.',
+    tags: ['Óptica', 'Lidar', 'Calibración'],
     visible: true,
     ctaLabel: 'Ver caso de estudio',
     ctaUrl: '',
@@ -244,6 +301,7 @@ export const ARTWORKS: ArtworkItem[] = [
     year: '2153',
     description:
       'Visualización de ondas estacionarias captadas durante las pruebas de transmisión subsuperficial. Los nodos cian marcan puntos de resonancia estable donde se ubican las estaciones repetidoras.',
+    tags: ['Telemetría', 'Señales', 'Tiempo Real'],
     visible: true,
     ctaLabel: 'Ver proyecto',
     ctaUrl: '',
@@ -265,6 +323,7 @@ export const ARTWORKS: ArtworkItem[] = [
     year: '2155',
     description:
       'Representación de precisión del módulo terminal del Laboratorio. Combina iluminación difusa de espectro frío con paneles modulares de aluminio anodizado para preservación de muestras críticas.',
+    tags: ['Criogenia', 'Diseño', 'Contención'],
     visible: true,
     ctaLabel: 'Abrir demo',
     ctaUrl: '',
