@@ -93,7 +93,7 @@ export function getConcreteTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -194,7 +194,7 @@ export function getDoorPanelTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -281,7 +281,7 @@ export function getHubSignTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -329,7 +329,7 @@ export function getVoidBrandTexture(title: string, subtitle: string): THREE.Canv
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -392,7 +392,7 @@ export function getColumnEmblemTexture(letter: 'J' | 'B'): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -655,7 +655,7 @@ export function getProceduralArtTexture(
   const canvas = renderProceduralArtCanvas(variant, code, title, accent);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -737,7 +737,7 @@ export function getConcreteBumpTexture(repeatX = 4, repeatY = 2): THREE.CanvasTe
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -834,7 +834,7 @@ export function getDoorBumpTexture(): THREE.CanvasTexture {
   });
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -940,7 +940,7 @@ export function getVentGrateTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }
@@ -1204,7 +1204,7 @@ export function getSacredEmblemTexture(accent = '#c084fc'): THREE.CanvasTexture 
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   textureCache.set(cacheKey, tex);
   return tex;
 }

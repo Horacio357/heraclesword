@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Compass,
   Crosshair,
+  Eye,
   GraduationCap,
   Lock,
   Map as MapIcon,
@@ -67,6 +68,8 @@ interface HUDProps {
   onLookCenter: () => void;
   skyLookActive: boolean;
   onToggleLookSky: () => void;
+  chamberOverview: boolean;
+  onToggleChamberOverview: () => void;
 }
 
 export function HUD({
@@ -103,6 +106,8 @@ export function HUD({
   onLookCenter,
   skyLookActive,
   onToggleLookSky,
+  chamberOverview,
+  onToggleChamberOverview,
 }: HUDProps) {
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
 
@@ -570,7 +575,7 @@ export function HUD({
             </div>
           )}
 
-          {/* Always-available Sky View Button in White Void */}
+          {/* Always-available Sky View Button in White Void & 360° Chamber Overview in Sector C */}
           <div className="pointer-events-none mb-1 flex flex-col items-center gap-2 text-center">
             {zone === 'void' && !isInspecting && !gameMode && (
               <button
@@ -580,6 +585,21 @@ export function HUD({
               >
                 <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                 <span>{skyLookActive ? 'Volver al portal' : 'Mirar al cielo'}</span>
+              </button>
+            )}
+
+            {zone === 'branchC' && !isInspecting && !gameMode && (
+              <button
+                type="button"
+                onClick={onToggleChamberOverview}
+                className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] shadow-lg backdrop-blur-md transition active:scale-95 ${
+                  chamberOverview
+                    ? 'border-amber-400/70 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
+                    : 'border-purple-400/45 bg-[#140d24]/85 text-amber-200 hover:border-amber-300/65 hover:bg-[#1e1435]'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5 text-amber-300" />
+                <span>{chamberOverview ? 'Volver a 1ª Persona' : 'Vista Cámara 360°'}</span>
               </button>
             )}
 
@@ -612,7 +632,9 @@ export function HUD({
 
                 {zone === 'branchC' && (
                   <div className="hidden rounded-full border border-purple-400/25 bg-[#140d24]/75 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-amber-200 backdrop-blur-md md:block">
-                    Acercate a la Pirámide de los Tres Anillos y hacé clic o presioná [E] para hablar con el Oráculo
+                    {chamberOverview
+                      ? 'Vista Panorámica 360° · Arrastrá para orbitar toda la cámara · Scroll para acercar/alejar'
+                      : 'Scroll para rodear la Pirámide · Arrastrá 360° (suelo a techo) · Clic o [E] en la Pirámide para hablar'}
                   </div>
                 )}
               </>

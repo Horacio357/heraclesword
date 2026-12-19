@@ -8,7 +8,7 @@ export interface DeviceProfile {
 
 function detectProfile(): DeviceProfile {
   if (typeof window === 'undefined') {
-    return { isMobile: false, isTouch: false, maxDpr: 1.75 };
+    return { isMobile: false, isTouch: false, maxDpr: 2 };
   }
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   const narrow = window.innerWidth < 768;
@@ -16,7 +16,7 @@ function detectProfile(): DeviceProfile {
   return {
     isMobile,
     isTouch: coarse || 'ontouchstart' in window,
-    maxDpr: isMobile ? 1.35 : 1.75,
+    maxDpr: isMobile ? 1.75 : 2,
   };
 }
 

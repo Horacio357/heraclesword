@@ -19,7 +19,7 @@ export interface CameraControlHandle {
 
 function getPitchLimits(zoneId: ZoneId): [number, number] {
   if (zoneId === 'void') return [-0.18, 1.28];
-  if (zoneId === 'branchC') return [-0.72, 0.88];
+  if (zoneId === 'branchC') return [-1.24, 1.26];
   return [-0.36, 0.48];
 }
 
@@ -27,6 +27,7 @@ interface CameraRigProps {
   zone: ZoneId;
   selectedArtwork: ArtworkItem | null;
   inspectingCore: boolean;
+  chamberOverview: boolean;
   uiBlocking: boolean;
   autoTour: boolean;
   controlRef: React.MutableRefObject<CameraControlHandle | null>;
@@ -42,6 +43,7 @@ export function CameraRig({
   zone,
   selectedArtwork,
   inspectingCore,
+  chamberOverview,
   uiBlocking,
   autoTour,
   controlRef,
@@ -62,6 +64,11 @@ export function CameraRig({
 
   const targetPitch = useRef(0);
   const currentPitch = useRef(0);
+
+  // Sector C 360° panoramic chamber overview orbit state
+  const orbitAngle = useRef(0.62);
+  const orbitElev = useRef(0.32);
+  const orbitRadius = useRef(5.35);
 
   const pointerNdc = useRef({ x: 0, y: 0 });
   const smoothPointer = useRef({ x: 0, y: 0 });
@@ -95,10 +102,20 @@ export function CameraRig({
   const activeZoneRef = useRef<ZoneId>(zone);
   const blockedRef = useRef<boolean>(uiBlocking);
   const autoTourRef = useRef<boolean>(autoTour);
+  const chamberOverviewRef = useRef<boolean>(chamberOverview);
 
   activeZoneRef.current = zone;
   blockedRef.current = uiBlocking;
   autoTourRef.current = autoTour;
+  chamberOverviewRef.current = chamberOverview;
+
+  useEffect(() => {
+    if (chamberOverview) {
+      orbitAngle.current = 0.62;
+      orbitElev.current = 0.34;
+      orbitRadius.current = 5.45;
+    }
+  }, [chamberOverview]);
 
   useEffect(() => {
     tourEndLock.current = false;
@@ -183,6 +200,14 @@ export function CameraRig({
       if (blockedRef.current) return;
       e.preventDefault();
       if (autoTourRef.current) onUserInterruptTour();
+      if (chamberOverviewRef.current && activeZoneRef.current === 'branchC') {
+        orbitRadius.current = THREE.MathUtils.clamp(
+          orbitRadius.current + e.deltaY * 0.0032,
+          2.9,
+          5.85
+        );
+        return;
+      }
       const speed = activeZoneRef.current === 'void' ? 0.00055 : 0.00045;
       const next = targetProgress.current + e.deltaY * speed;
       targetProgress.current = THREE.MathUtils.clamp(next, 0, 1);
@@ -213,13 +238,24 @@ export function CameraRig({
         }
 
         const currentZone = activeZoneRef.current;
+
+        if (chamberOverviewRef.current && currentZone === 'branchC') {
+          const orbitSens = e.pointerType === 'touch' ? 0.0075 : 0.0055;
+          const elevSens = e.pointerType === 'touch' ? 0.0052 : 0.0042;
+          orbitAngle.current -= dx * orbitSens;
+          orbitElev.current = THREE.MathUtils.clamp(
+            orbitElev.current + dy * elevSens,
+            -0.36,
+            0.72
+          );
+          return;
+        }
+
         const maxYaw = ZONES[currentZone].maxLateralYaw;
         const yawSens = e.pointerType === 'touch' ? 0.0058 : 0.0042;
-        targetLateralYaw.current = THREE.MathUtils.clamp(
-          targetLateralYaw.current - dx * yawSens,
-          -maxYaw,
-          maxYaw
-        );
+        const nextYaw = targetLateralYaw.current - dx * yawSens;
+        targetLateralYaw.current =
+          maxYaw >= Math.PI ? nextYaw : THREE.MathUtils.clamp(nextYaw, -maxYaw, maxYaw);
 
         const [minP, maxP] = getPitchLimits(currentZone);
         const pitchSens = e.pointerType === 'touch' ? 0.0056 : 0.0044;
@@ -328,19 +364,34 @@ export function CameraRig({
           (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) +
           continuousTurn.current;
 
-        if (moveDir !== 0) {
-          targetProgress.current = THREE.MathUtils.clamp(
-            targetProgress.current + Math.sign(moveDir) * moveSpeed * delta,
-            0,
-            1
-          );
-        }
-        if (turnDir !== 0) {
-          targetLateralYaw.current = THREE.MathUtils.clamp(
-            targetLateralYaw.current + Math.sign(turnDir) * turnSpeed * delta,
-            -cfg.maxLateralYaw,
-            cfg.maxLateralYaw
-          );
+        if (chamberOverview && zone === 'branchC') {
+          if (moveDir !== 0) {
+            orbitRadius.current = THREE.MathUtils.clamp(
+              orbitRadius.current - Math.sign(moveDir) * 2.4 * delta,
+              2.9,
+              5.85
+            );
+          }
+          if (turnDir !== 0) {
+            orbitAngle.current += Math.sign(turnDir) * 1.45 * delta;
+          } else if (!isDragging.current) {
+            orbitAngle.current += delta * 0.13;
+          }
+        } else {
+          if (moveDir !== 0) {
+            targetProgress.current = THREE.MathUtils.clamp(
+              targetProgress.current + Math.sign(moveDir) * moveSpeed * delta,
+              0,
+              1
+            );
+          }
+          if (turnDir !== 0) {
+            const nextYaw = targetLateralYaw.current + Math.sign(turnDir) * turnSpeed * delta;
+            targetLateralYaw.current =
+              cfg.maxLateralYaw >= Math.PI
+                ? nextYaw
+                : THREE.MathUtils.clamp(nextYaw, -cfg.maxLateralYaw, cfg.maxLateralYaw);
+          }
         }
       }
     }
@@ -423,6 +474,15 @@ export function CameraRig({
       desiredPos.current.set(0, 2.02, -23.7);
       desiredLookAt.current.set(0, 2.25, -27.2);
       targetFov = 50;
+    } else if (chamberOverview && zone === 'branchC') {
+      const r = orbitRadius.current;
+      const cosE = Math.cos(orbitElev.current);
+      const ox = THREE.MathUtils.clamp(Math.sin(orbitAngle.current) * r * cosE, -3.95, 3.95);
+      const oy = THREE.MathUtils.clamp(2.45 + Math.sin(orbitElev.current) * r * 0.82, 0.85, 4.82);
+      const oz = THREE.MathUtils.clamp(-26.85 + Math.cos(orbitAngle.current) * r * cosE, -32.6, -20.4);
+      desiredPos.current.set(ox, oy, oz);
+      desiredLookAt.current.set(0, 2.22, -26.95);
+      targetFov = 68; // Wide-angle architectural lens to view the entire sanctuary chamber
     } else {
       const rail = sampleZoneRail(zone, currentProgress.current);
       currentLateralYaw.current = THREE.MathUtils.damp(
@@ -457,7 +517,7 @@ export function CameraRig({
       const parallaxYaw = -smoothPointer.current.x * 0.14;
       const totalPitch = THREE.MathUtils.clamp(
         currentPitch.current - smoothPointer.current.y * 0.07 + recoilPitch,
-        -0.85,
+        -1.28,
         1.32
       );
       const totalYaw = rail.baseYaw + currentLateralYaw.current + parallaxYaw;

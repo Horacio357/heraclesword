@@ -104,6 +104,7 @@ export default function App() {
   const [photoMode, setPhotoMode] = useState(false);
   const [autoTour, setAutoTour] = useState(false);
   const [skyLookActive, setSkyLookActive] = useState(false);
+  const [chamberOverview, setChamberOverview] = useState(false);
 
   const [trainingActive, setTrainingActive] = useState(false);
   const [trainingStep, setTrainingStep] = useState<TrainingStepId>('walk');
@@ -446,9 +447,10 @@ export default function App() {
     }
   }, [trainingActive, trainingStep]);
 
-  // Reset sky look tilt when changing zones
+  // Reset sky look & chamber overview when changing zones
   useEffect(() => {
     setSkyLookActive(false);
+    setChamberOverview(false);
   }, [zone]);
 
   // First arrival at Sector C: the Pyramid greets the visitor cordially & offers the 2 paths
@@ -470,6 +472,7 @@ export default function App() {
   const handleSelectCore = useCallback(() => {
     if (gameMode || practiceMode) return;
     setAutoTour(false);
+    setChamberOverview(false);
     setHoverTarget(null);
     setSelectedArtworkId(null);
     setInspectingCore(false);
@@ -486,12 +489,13 @@ export default function App() {
   const handleChooseCombatPath = useCallback(() => {
     setOracleOpen(false);
     setInspectingCore(false);
+    setChamberOverview(false);
     setSelectedArtworkId(null);
     setHoverTarget(null);
     setAutoTour(false);
     setTrainingActive(false);
     setPhotoMode(false);
-    cameraControlRef.current?.resetForZone('branchC', 0.36, 0);
+    cameraControlRef.current?.resetForZone('branchC', 0.25, 0);
     setGameMode(true);
   }, []);
 
@@ -1076,6 +1080,7 @@ export default function App() {
 
   const handleLookCenter = useCallback(() => {
     setSkyLookActive(false);
+    setChamberOverview(false);
     cameraControlRef.current?.setLateralYaw(0);
     cameraControlRef.current?.setLookPitch(0);
   }, []);
@@ -1088,6 +1093,11 @@ export default function App() {
       cameraControlRef.current?.setLookPitch(next ? 0.86 : 0);
       return next;
     });
+  }, []);
+
+  const handleToggleChamberOverview = useCallback(() => {
+    setAutoTour(false);
+    setChamberOverview((prev) => !prev);
   }, []);
 
   // Dedicated Full-Screen Admin CMS View (#admin)
@@ -1123,6 +1133,7 @@ export default function App() {
         maxDpr={device.maxDpr}
         selectedArtwork={selectedArtwork}
         inspectingCore={inspectingCore || oracleOpen}
+        chamberOverview={chamberOverview && !gameMode && !practiceMode}
         uiBlocking={uiBlocking}
         autoTour={autoTour}
         gameMode={gameMode}
@@ -1183,6 +1194,7 @@ export default function App() {
           setAutoTour(false);
           setTrainingActive(false);
           setOracleOpen(false);
+          setChamberOverview(false);
           openAdmin();
         }}
         onJumpZone={(z) => {
@@ -1194,6 +1206,8 @@ export default function App() {
         onLookCenter={handleLookCenter}
         skyLookActive={skyLookActive}
         onToggleLookSky={handleToggleLookSky}
+        chamberOverview={chamberOverview}
+        onToggleChamberOverview={handleToggleChamberOverview}
       />
 
       {!photoMode && (

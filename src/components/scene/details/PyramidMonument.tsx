@@ -19,9 +19,9 @@ interface PyramidMonumentProps {
 const PYRAMID_GEO = new THREE.ConeGeometry(0.86, 1.36, 4);
 const PYRAMID_EDGES = new THREE.EdgesGeometry(PYRAMID_GEO);
 const APEX_EYE_GEO = new THREE.OctahedronGeometry(0.22, 0);
-const RING_1_GEO = new THREE.TorusGeometry(1.16, 0.036, 12, 52);
-const RING_2_GEO = new THREE.TorusGeometry(1.42, 0.03, 12, 56);
-const RING_3_GEO = new THREE.TorusGeometry(1.68, 0.026, 12, 60);
+const RING_1_GEO = new THREE.TorusGeometry(1.16, 0.036, 24, 96);
+const RING_2_GEO = new THREE.TorusGeometry(1.42, 0.03, 24, 104);
+const RING_3_GEO = new THREE.TorusGeometry(1.68, 0.026, 24, 112);
 
 export function PyramidMonument({
   variant = 'sanctuary',

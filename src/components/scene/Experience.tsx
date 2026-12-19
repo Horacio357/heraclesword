@@ -36,6 +36,7 @@ interface ExperienceProps {
   maxDpr: number;
   selectedArtwork: ArtworkItem | null;
   inspectingCore: boolean;
+  chamberOverview: boolean;
   uiBlocking: boolean;
   autoTour: boolean;
   gameMode: boolean;
@@ -78,6 +79,7 @@ export function Experience({
   maxDpr,
   selectedArtwork,
   inspectingCore,
+  chamberOverview,
   uiBlocking,
   autoTour,
   gameMode,
@@ -125,14 +127,14 @@ export function Experience({
   const branchBActive = zone === 'branchB' || (zone === 'hub' && doorsOpen['hub-to-b']);
   const branchCActive = zone === 'branchC' || (zone === 'hub' && doorsOpen['hub-to-c']);
 
-  const targetDpr = highFx ? Math.max(1, maxDpr * adaptiveScale) : 1;
+  const targetDpr = highFx ? Math.max(1, maxDpr * adaptiveScale) : Math.min(maxDpr, 1.5);
 
   return (
     <Canvas
       dpr={[1, targetDpr]}
       camera={{ fov: 56, near: 0.1, far: 95, position: [0, 1.68, 17.5] }}
       gl={{
-        antialias: !highFx,
+        antialias: true,
         powerPreference: 'high-performance',
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.04,
@@ -142,7 +144,7 @@ export function Experience({
       {/* Automatic DPR adaptation if a mobile/low-power GPU dips under target framerate */}
       <PerformanceMonitor
         flipflops={3}
-        onDecline={() => setAdaptiveScale(0.75)}
+        onDecline={() => setAdaptiveScale(0.85)}
         onIncline={() => setAdaptiveScale(1)}
       />
 
@@ -188,6 +190,7 @@ export function Experience({
         zone={zone}
         selectedArtwork={selectedArtwork}
         inspectingCore={inspectingCore}
+        chamberOverview={chamberOverview}
         uiBlocking={uiBlocking}
         autoTour={autoTour}
         controlRef={cameraControlRef}

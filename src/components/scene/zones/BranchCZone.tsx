@@ -146,7 +146,7 @@ export function BranchCZone({
 
       {/* Larger Subtle Sacred Ring Encircling the Central Pedestal */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, -27.2]}>
-        <ringGeometry args={[2.55, 2.68, 64]} />
+        <ringGeometry args={[2.55, 2.68, 96]} />
         <meshStandardMaterial
           color="#fbbf24"
           emissive="#fbbf24"
@@ -207,7 +207,7 @@ export function BranchCZone({
 
       {/* Glowing overhead sanctuary halo ring directly above the Pyramid */}
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 5.32, -27.2]}>
-        <torusGeometry args={[2.75, 0.055, 12, 48]} />
+        <torusGeometry args={[2.75, 0.055, 20, 96]} />
         <meshStandardMaterial
           color="#fef3c7"
           emissive="#fbbf24"
@@ -255,6 +255,56 @@ export function BranchCZone({
           roughness={0.82}
         />
       </mesh>
+
+      {/* Sealed South Entrance Wall framing Door C (z = -19.58) so 360° panoramic view is seamless */}
+      <group position={[0, 0, -19.58]}>
+        <mesh position={[-3.1, 2.7, 0]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[3.0, 5.4]} />
+          <meshStandardMaterial
+            map={wallTex}
+            bumpMap={wallBump}
+            bumpScale={0.028}
+            roughnessMap={wallRough}
+            roughness={0.82}
+          />
+        </mesh>
+        <mesh position={[3.1, 2.7, 0]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[3.0, 5.4]} />
+          <meshStandardMaterial
+            map={wallTex}
+            bumpMap={wallBump}
+            bumpScale={0.028}
+            roughnessMap={wallRough}
+            roughness={0.82}
+          />
+        </mesh>
+        <mesh position={[0, 4.5, 0]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[9.2, 1.8]} />
+          <meshStandardMaterial
+            map={wallTex}
+            bumpMap={wallBump}
+            bumpScale={0.028}
+            roughnessMap={wallRough}
+            roughness={0.82}
+          />
+        </mesh>
+        {/* Inner Sanctuary Golden Portal Trim */}
+        {[-1.66, 1.66].map((px) => (
+          <mesh key={px} position={[px, 1.8, -0.05]}>
+            <boxGeometry args={[0.14, 3.65, 0.1]} />
+            <meshStandardMaterial color="#1f182e" metalness={0.78} roughness={0.28} />
+          </mesh>
+        ))}
+        <mesh position={[0, 3.68, -0.05]}>
+          <boxGeometry args={[3.48, 0.14, 0.1]} />
+          <meshStandardMaterial
+            color="#fbbf24"
+            emissive="#fbbf24"
+            emissiveIntensity={1.15}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
 
       {/* Subtle golden equilateral triangle relief embedded on the far north sanctuary wall */}
       <mesh position={[0, 2.85, -33.42]} rotation={[0, 0, 0]}>
@@ -339,7 +389,7 @@ export function BranchCZone({
           <meshStandardMaterial color="#2c2340" metalness={0.8} roughness={0.26} />
         </mesh>
         <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.68, 0]}>
-          <torusGeometry args={[1.3, 0.03, 10, 36]} />
+          <torusGeometry args={[1.3, 0.03, 18, 72]} />
           <meshStandardMaterial
             color="#fbbf24"
             emissive="#fbbf24"
