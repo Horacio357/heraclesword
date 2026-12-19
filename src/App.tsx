@@ -12,7 +12,6 @@ import type {
   SiteIdentity,
   ZoneId,
 } from './types/scene';
-import { ZONES } from './data/maps';
 import {
   clearGalleryDb,
   getDefaultGalleryState,
@@ -575,17 +574,29 @@ export default function App() {
     });
   }, []);
 
+  const triggerHaptic = useCallback((pattern: number | number[]) => {
+    try {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      /* ignore unsupported browsers */
+    }
+  }, []);
+
   const handleGameHitMarker = useCallback(() => {
+    triggerHaptic(14);
     setHitFlash(true);
     if (hitTimerRef.current) window.clearTimeout(hitTimerRef.current);
     hitTimerRef.current = window.setTimeout(() => setHitFlash(false), 115);
-  }, []);
+  }, [triggerHaptic]);
 
   const handleGameDamageFlash = useCallback(() => {
+    triggerHaptic([28, 30, 40]);
     setDamageFlash(true);
     if (dmgTimerRef.current) window.clearTimeout(dmgTimerRef.current);
     dmgTimerRef.current = window.setTimeout(() => setDamageFlash(false), 320);
-  }, []);
+  }, [triggerHaptic]);
 
   // Global [E] / [Enter] proximity shortcut + [Space] Fire / [ESC] Exit in Combat Mode
   useEffect(() => {
@@ -615,34 +626,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [adminMode, gameMode, gameState.gameOver, proximityAction, uiBlocking]);
 
-  const handleLookLeft = useCallback(() => {
-    const maxYaw = ZONES[zone].maxLateralYaw;
-    if (zone === 'hub') {
-      cameraControlRef.current?.setLateralYaw(Math.min(maxYaw, Math.PI / 2));
-    } else {
-      cameraControlRef.current?.nudgeLateralYaw(0.55);
-    }
-  }, [zone]);
+  const handleHoldMove = useCallback((dir: -1 | 0 | 1) => {
+    cameraControlRef.current?.setContinuousMove(dir);
+  }, []);
 
-  const handleLookRight = useCallback(() => {
-    const maxYaw = ZONES[zone].maxLateralYaw;
-    if (zone === 'hub') {
-      cameraControlRef.current?.setLateralYaw(-Math.min(maxYaw, Math.PI / 2));
-    } else {
-      cameraControlRef.current?.nudgeLateralYaw(-0.55);
-    }
-  }, [zone]);
+  const handleHoldTurn = useCallback((dir: -1 | 0 | 1) => {
+    cameraControlRef.current?.setContinuousTurn(dir);
+  }, []);
 
   const handleLookCenter = useCallback(() => {
     cameraControlRef.current?.setLateralYaw(0);
-  }, []);
-
-  const handleStepForward = useCallback(() => {
-    cameraControlRef.current?.stepProgress(0.16);
-  }, []);
-
-  const handleStepBack = useCallback(() => {
-    cameraControlRef.current?.stepProgress(-0.16);
   }, []);
 
   // Dedicated Full-Screen Admin CMS View (#admin)
@@ -720,11 +713,9 @@ export default function App() {
           openAdmin();
         }}
         onJumpZone={handleJumpZone}
-        onStepForward={handleStepForward}
-        onStepBack={handleStepBack}
-        onLookLeft={handleLookLeft}
+        onHoldMove={handleHoldMove}
+        onHoldTurn={handleHoldTurn}
         onLookCenter={handleLookCenter}
-        onLookRight={handleLookRight}
       />
 
       <GameHUD
@@ -732,7 +723,10 @@ export default function App() {
         hitFlash={hitFlash}
         damageFlash={damageFlash}
         isMobile={device.isMobile}
-        onFire={() => gameControlRef.current?.fireFromReticle()}
+        onFire={() => {
+          triggerHaptic(10);
+          gameControlRef.current?.fireFromReticle();
+        }}
         onRestart={() => gameControlRef.current?.restartGame()}
         onExitGame={() => setGameMode(false)}
       />

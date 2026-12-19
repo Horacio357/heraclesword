@@ -9,6 +9,8 @@ export interface CameraControlHandle {
   stepProgress: (delta: number) => void;
   setLateralYaw: (yaw: number) => void;
   nudgeLateralYaw: (delta: number) => void;
+  setContinuousMove: (dir: -1 | 0 | 1) => void;
+  setContinuousTurn: (dir: -1 | 0 | 1) => void;
   triggerDoorRumble: () => void;
   triggerRecoil: (intensity?: number) => void;
   resetForZone: (zone: ZoneId, progress: number, initialLateralYaw?: number) => void;
@@ -52,6 +54,8 @@ export function CameraRig({
   const lastPointer = useRef({ x: 0, y: 0 });
   const dragDistance = useRef(0);
   const keysHeld = useRef<Set<string>>(new Set());
+  const continuousMove = useRef<-1 | 0 | 1>(0);
+  const continuousTurn = useRef<-1 | 0 | 1>(0);
 
   const bobPhase = useRef(0);
   const prevBobSin = useRef(0);
@@ -80,6 +84,8 @@ export function CameraRig({
   useEffect(() => {
     if (uiBlocking) {
       keysHeld.current.clear();
+      continuousMove.current = 0;
+      continuousTurn.current = 0;
       isDragging.current = false;
     }
   }, [uiBlocking]);
@@ -112,6 +118,12 @@ export function CameraRig({
           maxYaw
         );
       },
+      setContinuousMove: (dir: -1 | 0 | 1) => {
+        continuousMove.current = dir;
+      },
+      setContinuousTurn: (dir: -1 | 0 | 1) => {
+        continuousTurn.current = dir;
+      },
       triggerDoorRumble: () => {
         rumbleStrength.current = 1.0;
       },
@@ -130,7 +142,7 @@ export function CameraRig({
     };
   }, [controlRef]);
 
-  // Input listeners with mobile touch ergonomics & tap-vs-drag protection
+  // Input listeners with intuitive direct FPS look on touch/mouse & clean axis separation
   useEffect(() => {
     const dom = gl.domElement;
 
@@ -152,7 +164,6 @@ export function CameraRig({
     const handlePointerMove = (e: PointerEvent) => {
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = (e.clientY / window.innerHeight) * 2 - 1;
-      // Disable hover parallax sway on touchscreens so finger lifts don't jerk camera
       if (e.pointerType !== 'touch') {
         pointerNdc.current = { x: nx, y: ny };
       }
@@ -164,16 +175,23 @@ export function CameraRig({
         dragDistance.current += Math.hypot(dx, dy);
 
         const maxYaw = ZONES[activeZoneRef.current].maxLateralYaw;
-        const yawSens = e.pointerType === 'touch' ? 0.0056 : 0.0042;
+        // Direct FPS look: swiping/dragging RIGHT turns camera RIGHT (-yaw), LEFT turns LEFT (+yaw)
+        const yawSens = e.pointerType === 'touch' ? 0.0058 : 0.0042;
         targetLateralYaw.current = THREE.MathUtils.clamp(
-          targetLateralYaw.current + dx * yawSens,
+          targetLateralYaw.current - dx * yawSens,
           -maxYaw,
           maxYaw
         );
 
-        if (e.pointerType === 'touch') {
+        // In State 0 (White Void), allow natural vertical scroll-swipe up to advance toward the door
+        // Inside corridors/combat, keep screen drag 100% dedicated to aiming/looking (no accidental walking!)
+        if (
+          e.pointerType === 'touch' &&
+          activeZoneRef.current === 'void' &&
+          Math.abs(dy) > Math.abs(dx) * 1.15
+        ) {
           targetProgress.current = THREE.MathUtils.clamp(
-            targetProgress.current - dy * 0.0024,
+            targetProgress.current - dy * 0.0026,
             0,
             1
           );
@@ -185,7 +203,7 @@ export function CameraRig({
       isDragging.current = false;
     };
 
-    // Capture-phase click guard: prevent accidental door/artwork clicks after swiping/dragging
+    // Capture-phase click guard: prevent accidental door/artwork/shot clicks after swiping/dragging
     const handleClickCapture = (e: MouseEvent) => {
       if (dragDistance.current > 10) {
         e.stopPropagation();
@@ -236,35 +254,32 @@ export function CameraRig({
     const delta = Math.min(rawDelta, 0.05);
     const cfg = ZONES[zone];
 
-    // 1. Keyboard continuous movement
+    // 1. Continuous movement & turning (Keyboard WASD/Arrows + Press-and-Hold touch buttons)
     if (!uiBlocking) {
       const keys = keysHeld.current;
-      const moveSpeed = 0.34;
-      const turnSpeed = 1.65;
-      if (keys.has('KeyW') || keys.has('ArrowUp')) {
+      const moveSpeed = 0.36;
+      const turnSpeed = 1.75;
+
+      const moveDir =
+        (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+        (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) +
+        continuousMove.current;
+
+      const turnDir =
+        (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) -
+        (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) +
+        continuousTurn.current;
+
+      if (moveDir !== 0) {
         targetProgress.current = THREE.MathUtils.clamp(
-          targetProgress.current + moveSpeed * delta,
+          targetProgress.current + Math.sign(moveDir) * moveSpeed * delta,
           0,
           1
         );
       }
-      if (keys.has('KeyS') || keys.has('ArrowDown')) {
-        targetProgress.current = THREE.MathUtils.clamp(
-          targetProgress.current - moveSpeed * delta,
-          0,
-          1
-        );
-      }
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) {
+      if (turnDir !== 0) {
         targetLateralYaw.current = THREE.MathUtils.clamp(
-          targetLateralYaw.current + turnSpeed * delta,
-          -cfg.maxLateralYaw,
-          cfg.maxLateralYaw
-        );
-      }
-      if (keys.has('KeyD') || keys.has('ArrowRight')) {
-        targetLateralYaw.current = THREE.MathUtils.clamp(
-          targetLateralYaw.current - turnSpeed * delta,
+          targetLateralYaw.current + Math.sign(turnDir) * turnSpeed * delta,
           -cfg.maxLateralYaw,
           cfg.maxLateralYaw
         );

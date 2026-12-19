@@ -50,11 +50,9 @@ interface HUDProps {
   onToggleGameMode: () => void;
   onOpenAdmin: () => void;
   onJumpZone: (zone: ZoneId) => void;
-  onStepForward: () => void;
-  onStepBack: () => void;
-  onLookLeft: () => void;
+  onHoldMove: (dir: -1 | 0 | 1) => void;
+  onHoldTurn: (dir: -1 | 0 | 1) => void;
   onLookCenter: () => void;
-  onLookRight: () => void;
 }
 
 export function HUD({
@@ -78,11 +76,9 @@ export function HUD({
   onToggleGameMode,
   onOpenAdmin,
   onJumpZone,
-  onStepForward,
-  onStepBack,
-  onLookLeft,
+  onHoldMove,
+  onHoldTurn,
   onLookCenter,
-  onLookRight,
 }: HUDProps) {
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
 
@@ -388,13 +384,20 @@ export function HUD({
               })}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 select-none">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={onLookLeft}
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
-                  title="Mirar a la izquierda (A / ←)"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onHoldTurn(1);
+                  }}
+                  onPointerUp={() => onHoldTurn(0)}
+                  onPointerLeave={() => onHoldTurn(0)}
+                  onPointerCancel={() => onHoldTurn(0)}
+                  className={`flex h-11 w-11 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
+                  title="Mantener para girar a la izquierda (A / ←)"
                   aria-label="Mirar a la izquierda"
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -402,7 +405,7 @@ export function HUD({
                 <button
                   type="button"
                   onClick={onLookCenter}
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
+                  className={`flex h-11 w-11 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
                   title="Centrar vista"
                   aria-label="Centrar vista"
                 >
@@ -410,9 +413,16 @@ export function HUD({
                 </button>
                 <button
                   type="button"
-                  onClick={onLookRight}
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
-                  title="Mirar a la derecha (D / →)"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onHoldTurn(-1);
+                  }}
+                  onPointerUp={() => onHoldTurn(0)}
+                  onPointerLeave={() => onHoldTurn(0)}
+                  onPointerCancel={() => onHoldTurn(0)}
+                  className={`flex h-11 w-11 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
+                  title="Mantener para girar a la derecha (D / →)"
                   aria-label="Mirar a la derecha"
                 >
                   <ArrowRight className="h-4 w-4" />
@@ -422,18 +432,32 @@ export function HUD({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={onStepForward}
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
-                  title="Avanzar (Scroll / W)"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onHoldMove(1);
+                  }}
+                  onPointerUp={() => onHoldMove(0)}
+                  onPointerLeave={() => onHoldMove(0)}
+                  onPointerCancel={() => onHoldMove(0)}
+                  className={`flex h-11 w-11 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
+                  title="Mantener para avanzar (Scroll / W)"
                   aria-label="Avanzar"
                 >
                   <ArrowUp className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={onStepBack}
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
-                  title="Retroceder (Scroll / S)"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onHoldMove(-1);
+                  }}
+                  onPointerUp={() => onHoldMove(0)}
+                  onPointerLeave={() => onHoldMove(0)}
+                  onPointerCancel={() => onHoldMove(0)}
+                  className={`flex h-11 w-11 items-center justify-center rounded-lg border backdrop-blur-md transition sm:h-9 sm:w-9 ${btnClass}`}
+                  title="Mantener para retroceder (Scroll / S)"
                   aria-label="Retroceder"
                 >
                   <ArrowDown className="h-4 w-4" />
