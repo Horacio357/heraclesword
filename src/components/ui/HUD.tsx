@@ -16,7 +16,6 @@ import {
   Pause,
   Play,
   RotateCcw,
-  Sliders,
   Sparkles,
   Sun,
   Unlock,
@@ -63,7 +62,6 @@ interface HUDProps {
   onTogglePhotoMode: () => void;
   onToggleAutoTour: () => void;
   onStartTraining: () => void;
-  onOpenAdmin: () => void;
   onJumpZone: (zone: ZoneId) => void;
   onHoldMove: (dir: -1 | 0 | 1) => void;
   onHoldTurn: (dir: -1 | 0 | 1) => void;
@@ -103,7 +101,6 @@ export function HUD({
   onTogglePhotoMode,
   onToggleAutoTour,
   onStartTraining,
-  onOpenAdmin,
   onJumpZone,
   onHoldMove,
   onHoldTurn,
@@ -313,17 +310,6 @@ export function HUD({
               <span>{gameMode ? 'Salir' : 'Jugar'}</span>
             </button>
           )}
-
-          {/* Full Admin Studio Button */}
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] uppercase tracking-wider backdrop-blur-md transition ${btnClass}`}
-            title="Abrir Panel Admin de Contenido (#admin)"
-          >
-            <Sliders className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Admin</span>
-          </button>
 
           {/* Photo Mode Toggle */}
           <button

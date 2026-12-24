@@ -165,23 +165,25 @@ export default function App() {
     void saveGalleryState(content);
   }, [content, dbLoaded]);
 
-  // Sync #admin URL hash cleanly
+  // Sync private #admin URL hash cleanly (hidden from public HUD)
   useEffect(() => {
     const onHashChange = () => {
-      setAdminMode(window.location.hash === '#admin');
+      const enteringAdmin = window.location.hash === '#admin';
+      if (enteringAdmin) {
+        setGameMode(false);
+        setAutoTour(false);
+        setTrainingActive(false);
+        setOracleOpen(false);
+        setChamberOverview(false);
+        setSelectedArtworkId(null);
+        setInspectingCore(false);
+        setHoverTarget(null);
+        setActivePortal(null);
+      }
+      setAdminMode(enteringAdmin);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
-
-  const openAdmin = useCallback(() => {
-    setSelectedArtworkId(null);
-    setInspectingCore(false);
-    setHoverTarget(null);
-    setAdminMode(true);
-    if (window.location.hash !== '#admin') {
-      window.history.replaceState(null, '', '#admin');
-    }
   }, []);
 
   const { identity, sections, artworks } = content;
@@ -1280,15 +1282,6 @@ export default function App() {
         onTogglePhotoMode={() => setPhotoMode((prev) => !prev)}
         onToggleAutoTour={handleToggleAutoTour}
         onStartTraining={handleStartTraining}
-        onOpenAdmin={() => {
-          setGameMode(false);
-          setAutoTour(false);
-          setTrainingActive(false);
-          setOracleOpen(false);
-          setChamberOverview(false);
-          handleClosePortal();
-          openAdmin();
-        }}
         onJumpZone={(z) => {
           setAutoTour(false);
           handleJumpZone(z);

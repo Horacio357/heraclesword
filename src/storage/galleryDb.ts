@@ -151,7 +151,9 @@ export async function loadGalleryState(): Promise<GalleryContentState> {
         'Módulo de Acceso III',
         'Terminal de Señal IV',
         'Monolito de Contención IV',
+        'Núcleo Térmico Sector 7',
         'Retícula Óptica de Calibración',
+        'Deriva Orbital y Armónicos',
       ]);
 
       const artworks = await Promise.all(
