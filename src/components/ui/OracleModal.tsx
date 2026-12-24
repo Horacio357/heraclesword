@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Compass,
@@ -7,6 +7,8 @@ import {
   Send,
   Sparkles,
   Swords,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { OracleMessage, OracleStage, SiteIdentity } from '../../types/scene';
@@ -35,6 +37,45 @@ const SUGGESTED_QUESTIONS = [
   '¿Cómo superar el bloqueo creativo?',
 ];
 
+const WELCOME_SPEECH =
+  'Bienvenido al Santuario del Sector C, viajero. Has cruzado las columnas y llegado ante la Escuadra, el Compás y los Tres Anillos. Ponemos ante vos dos caminos: desafiar a la Pirámide para desbloquear tres preguntas, o ingresar en paz para recibir un consejo.';
+
+function stopOracleVoice(): void {
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {
+    /* ignore unsupported environments */
+  }
+}
+
+function speakOracleText(text: string, onEnd?: () => void): boolean {
+  try {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const esVoice =
+      voices.find((v) => /es[-_]AR/i.test(v.lang)) ??
+      voices.find((v) => /es[-_](ES|MX|419|US)/i.test(v.lang)) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith('es'));
+    if (esVoice) utter.voice = esVoice;
+    utter.lang = esVoice?.lang || 'es-AR';
+    utter.pitch = 0.86;
+    utter.rate = 0.96;
+    utter.volume = 0.95;
+    if (onEnd) {
+      utter.onend = onEnd;
+      utter.onerror = onEnd;
+    }
+    window.speechSynthesis.speak(utter);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function OracleModal({
   open,
   stage,
@@ -52,7 +93,51 @@ export function OracleModal({
 }: OracleModalProps) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [typedLen, setTypedLen] = useState(99999);
+  const prevMsgCountRef = useRef(messages.length);
   const scrollEndRef = useRef<HTMLDivElement>(null);
+
+  const speakIfAllowed = useCallback(
+    (text: string) => {
+      if (!voiceEnabled) return;
+      setIsSpeaking(true);
+      const started = speakOracleText(text, () => setIsSpeaking(false));
+      if (!started) setIsSpeaking(false);
+    },
+    [voiceEnabled]
+  );
+
+  // Stop voice cleanly on modal close or unmount
+  useEffect(() => {
+    if (!open) {
+      stopOracleVoice();
+      setIsSpeaking(false);
+    }
+    return () => stopOracleVoice();
+  }, [open]);
+
+  // Ceremonial typewriter reveal + automatic Spanish speech whenever a new Oracle reply arrives
+  useEffect(() => {
+    if (messages.length > prevMsgCountRef.current) {
+      const last = messages[messages.length - 1];
+      if (last && last.role === 'oracle') {
+        setTypedLen(0);
+        speakIfAllowed(last.text);
+      }
+    }
+    prevMsgCountRef.current = messages.length;
+  }, [messages, speakIfAllowed]);
+
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== 'oracle' || typedLen >= last.text.length) return;
+    const timer = window.setTimeout(() => {
+      setTypedLen((prev) => Math.min(last.text.length, prev + 3));
+    }, 18);
+    return () => window.clearTimeout(timer);
+  }, [messages, typedLen]);
 
   useEffect(() => {
     if (!open) return;
@@ -67,14 +152,27 @@ export function OracleModal({
     if (open && stage === 'chat') {
       scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, open, stage, loading]);
+  }, [messages, open, stage, loading, typedLen]);
 
   if (!open) return null;
+
+  const toggleVoice = () => {
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      if (!next) {
+        stopOracleVoice();
+        setIsSpeaking(false);
+      }
+      return next;
+    });
+  };
 
   const handleSubmit = async (rawQuestion?: string) => {
     const q = (rawQuestion ?? input).trim();
     if (!q || loading || questionsLeft <= 0) return;
 
+    stopOracleVoice();
+    setIsSpeaking(false);
     setInput('');
     setLoading(true);
     try {
@@ -113,8 +211,10 @@ export function OracleModal({
         <div className="flex items-start justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
           <div>
             <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-amber-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Oráculo de la Pirámide · 3 · 5 · 7 · 9</span>
+              <Sparkles className={`h-3.5 w-3.5 ${isSpeaking ? 'animate-pulse text-amber-200' : ''}`} />
+              <span>
+                Oráculo de la Pirámide · 3 · 5 · 7 · 9{isSpeaking ? ' · HABLANDO' : ''}
+              </span>
             </div>
             <h2
               id="oracle-modal-title"
@@ -128,22 +228,47 @@ export function OracleModal({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-zinc-300 transition hover:border-white/30 hover:bg-white/10 hover:text-white"
-            aria-label="Cerrar Oráculo (ESC)"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleVoice}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 font-mono text-[10px] uppercase tracking-wider transition ${
+                voiceEnabled
+                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                  : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+              }`}
+              title="Activar o silenciar la voz del Oráculo"
+            >
+              {voiceEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{voiceEnabled ? 'Voz ON' : 'Voz OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-zinc-300 transition hover:border-white/30 hover:bg-white/10 hover:text-white"
+              aria-label="Cerrar Oráculo (ESC)"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* ================= STAGE 1: CORDIAL GREETING & TWO PATHS ================= */}
         {stage === 'welcome' ? (
           <div className="overflow-y-auto p-5 sm:p-6">
             <div className="rounded-xl border border-purple-400/25 bg-purple-950/25 p-4 sm:p-5">
-              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-purple-300">
-                <Compass className="h-3.5 w-3.5 text-amber-300" /> Saludo de la Pirámide
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-purple-300">
+                  <Compass className="h-3.5 w-3.5 text-amber-300" /> Saludo de la Pirámide
+                </div>
+                <button
+                  type="button"
+                  onClick={() => speakIfAllowed(WELCOME_SPEECH)}
+                  className="inline-flex items-center gap-1 rounded border border-amber-400/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-amber-200 transition hover:bg-amber-500/25"
+                >
+                  <Volume2 className="h-3 w-3" /> Escuchar voz
+                </button>
               </div>
               <p className="mt-2.5 text-sm leading-relaxed text-zinc-200 sm:text-[15px]">
                 Bienvenido al Santuario del Sector C, viajero. Has cruzado las columnas y llegado
@@ -298,30 +423,54 @@ export function OracleModal({
                 </div>
               )}
 
-              {messages.map((m, idx) => (
-                <div
-                  key={idx}
-                  className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
-                >
+              {messages.map((m, idx) => {
+                const isLatestOracle = m.role === 'oracle' && idx === messages.length - 1;
+                const visibleText =
+                  isLatestOracle && typedLen < m.text.length
+                    ? m.text.slice(0, typedLen)
+                    : m.text;
+                const isTyping = isLatestOracle && typedLen < m.text.length;
+
+                return (
                   <div
-                    className={`max-w-[90%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
-                      m.role === 'user'
-                        ? 'border border-cyan-400/30 bg-cyan-950/45 text-cyan-50'
-                        : 'border border-amber-400/30 bg-gradient-to-br from-purple-950/60 to-zinc-900/90 text-zinc-100 shadow-lg'
-                    }`}
+                    key={idx}
+                    className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
                   >
-                    <div className="mb-1 flex items-center justify-between gap-3 font-mono text-[9px] uppercase tracking-[0.18em] opacity-70">
-                      <span>{m.role === 'user' ? 'Tu Pregunta' : 'Pirámide Suprema'}</span>
-                      {m.role === 'oracle' && (
-                        <span className="text-amber-300">
-                          {m.source === 'gemini' ? 'IA Gemini' : 'Oráculo Local'}
-                        </span>
-                      )}
+                    <div
+                      className={`max-w-[90%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
+                        m.role === 'user'
+                          ? 'border border-cyan-400/30 bg-cyan-950/45 text-cyan-50'
+                          : 'border border-amber-400/30 bg-gradient-to-br from-purple-950/60 to-zinc-900/90 text-zinc-100 shadow-lg'
+                      }`}
+                    >
+                      <div className="mb-1 flex items-center justify-between gap-3 font-mono text-[9px] uppercase tracking-[0.18em] opacity-75">
+                        <span>{m.role === 'user' ? 'Tu Pregunta' : 'Pirámide Suprema'}</span>
+                        {m.role === 'oracle' && (
+                          <div className="flex items-center gap-2">
+                            <span className="text-amber-300">
+                              {m.source === 'gemini' ? 'IA Gemini' : 'Oráculo Local'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => speakIfAllowed(m.text)}
+                              className="inline-flex items-center gap-0.5 rounded bg-white/5 px-1.5 py-0.5 text-[9px] text-amber-200 hover:bg-white/15"
+                              title="Volver a escuchar esta respuesta"
+                            >
+                              <Volume2 className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <p className="whitespace-pre-line">
+                        {visibleText}
+                        {isTyping && (
+                          <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-amber-300 align-middle" />
+                        )}
+                      </p>
                     </div>
-                    <p className="whitespace-pre-line">{m.text}</p>
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {loading && (
                 <div className="flex items-center gap-2.5 rounded-xl border border-purple-400/25 bg-purple-950/30 px-4 py-3 font-mono text-xs text-purple-200">

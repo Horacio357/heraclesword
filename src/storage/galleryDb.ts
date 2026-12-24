@@ -31,6 +31,7 @@ interface PersistedGalleryPayload {
       | 'clickBehavior'
       | 'ctaLabel'
       | 'ctaUrl'
+      | 'embedInPortal'
     >
   >;
 }
@@ -144,10 +145,32 @@ export async function loadGalleryState(): Promise<GalleryContentState> {
         branchC: { ...DEFAULT_SECTIONS.branchC, ...(stored.sections?.branchC ?? {}) },
       };
 
+      const LEGACY_PLACEHOLDER_TITLES = new Set([
+        'Manifiesto Visual I',
+        'Escaparate Interactivo II',
+        'Módulo de Acceso III',
+        'Terminal de Señal IV',
+        'Monolito de Contención IV',
+        'Retícula Óptica de Calibración',
+      ]);
+
       const artworks = await Promise.all(
         DEFAULT_ARTWORKS.map(async (base) => {
           const ov = stored.artworkOverrides?.[base.id];
           if (!ov) return { ...base };
+
+          // Upgrade untouched legacy placeholders automatically to newly integrated portfolio projects
+          if (
+            LEGACY_PLACEHOLDER_TITLES.has(ov.title) &&
+            !ov.ctaUrl &&
+            !ov.imageUrl &&
+            !ov.imageBlobKey &&
+            !ov.videoUrl &&
+            !ov.videoBlobKey
+          ) {
+            return { ...base };
+          }
+
           let resolvedImageUrl = ov.imageUrl;
           if (ov.imageBlobKey) {
             const imgBlobUrl = await loadMediaBlobUrl(ov.imageBlobKey);
@@ -182,6 +205,7 @@ export async function loadGalleryState(): Promise<GalleryContentState> {
             clickBehavior: ov.clickBehavior ?? base.clickBehavior ?? 'modal',
             ctaLabel: ov.ctaLabel ?? base.ctaLabel,
             ctaUrl: ov.ctaUrl ?? base.ctaUrl,
+            embedInPortal: ov.embedInPortal ?? base.embedInPortal,
           };
         })
       );
@@ -233,6 +257,7 @@ export async function saveGalleryState(state: GalleryContentState): Promise<void
       clickBehavior: a.clickBehavior ?? 'modal',
       ctaLabel: a.ctaLabel,
       ctaUrl: a.ctaUrl,
+      embedInPortal: a.embedInPortal,
     };
   });
 

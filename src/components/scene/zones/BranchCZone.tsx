@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
 import type { HoverTarget, SectionMeta, SiteIdentity } from '../../../types/scene';
 import {
@@ -117,17 +118,37 @@ export function BranchCZone({
   // Sanctuary Chamber: x = -4.6..+4.6 (width 9.2), z = -19.5..-33.5 (length 14.0, center -26.5), height 5.4
   return (
     <group>
-      {/* Floor */}
+      {/* Floor — Real-time Obsidian Mirror Reflection in High FX, PBR fallback in FX Lite */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -26.5]}>
         <planeGeometry args={[9.2, 14.0]} />
-        <meshStandardMaterial
-          map={floorTex}
-          bumpMap={floorBump}
-          bumpScale={0.025}
-          roughnessMap={floorRough}
-          roughness={0.62}
-          metalness={0.28}
-        />
+        {highFx && active ? (
+          <MeshReflectorMaterial
+            mirror={0.62}
+            blur={[260, 90]}
+            resolution={isMobile ? 256 : 512}
+            mixBlur={0.82}
+            mixStrength={2.15}
+            mixContrast={1.08}
+            depthScale={0.55}
+            minDepthThreshold={0.4}
+            maxDepthThreshold={1.35}
+            color="#151022"
+            metalness={0.78}
+            roughness={0.32}
+            roughnessMap={floorRough}
+            bumpMap={floorBump}
+            bumpScale={0.015}
+          />
+        ) : (
+          <meshStandardMaterial
+            map={floorTex}
+            bumpMap={floorBump}
+            bumpScale={0.025}
+            roughnessMap={floorRough}
+            roughness={0.62}
+            metalness={0.28}
+          />
+        )}
       </mesh>
 
       {/* Ceremonial Square & Compass (Escuadra y Compás) Floor Medallion before the Altar */}

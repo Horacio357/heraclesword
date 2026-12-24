@@ -12,11 +12,13 @@ import {
   GraduationCap,
   Lock,
   Map as MapIcon,
+  Moon,
   Pause,
   Play,
   RotateCcw,
   Sliders,
   Sparkles,
+  Sun,
   Unlock,
   Volume2,
   VolumeX,
@@ -68,6 +70,8 @@ interface HUDProps {
   onLookCenter: () => void;
   skyLookActive: boolean;
   onToggleLookSky: () => void;
+  voidEclipse: boolean;
+  onToggleVoidEclipse: () => void;
   chamberOverview: boolean;
   onToggleChamberOverview: () => void;
 }
@@ -106,13 +110,15 @@ export function HUD({
   onLookCenter,
   skyLookActive,
   onToggleLookSky,
+  voidEclipse,
+  onToggleVoidEclipse,
   chamberOverview,
   onToggleChamberOverview,
 }: HUDProps) {
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
 
   const cfg = ZONES[zone];
-  const lightMode = zone === 'void';
+  const lightMode = zone === 'void' && !voidEclipse;
   const isInBranch = zone === 'branchA' || zone === 'branchB' || zone === 'branchC';
 
   // Photo Mode: hide all HUD chrome and leave only a discreet restore button
@@ -434,9 +440,9 @@ export function HUD({
 
       {/* ================= BOTTOM BAR: MOBILE-FRIENDLY CONTROLS, [E] PROMPT & MINIMAP ================= */}
       <div className="flex flex-col gap-2">
-        {/* Contextual [E] / Tap Action Button centered cleanly above bottom controls */}
+        {/* Contextual [E] / Tap Action Button + Optional Direct Web Portal Button */}
         {!isInspecting && proximityAction && (
-          <div className="flex justify-center">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={proximityAction.execute}
@@ -448,8 +454,24 @@ export function HUD({
               >
                 {isMobile ? 'TAP' : proximityAction.keyHint}
               </kbd>
-              <span className="max-w-[230px] truncate sm:max-w-none">{proximityAction.label}</span>
+              <span className="max-w-[210px] truncate sm:max-w-none">{proximityAction.label}</span>
             </button>
+
+            {proximityAction.secondaryAction && (
+              <button
+                type="button"
+                onClick={proximityAction.secondaryAction.execute}
+                className="pointer-events-auto flex items-center gap-1.5 rounded-lg border px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-white shadow-xl backdrop-blur-md transition hover:scale-[1.02] hover:brightness-115 active:scale-95"
+                style={{
+                  borderColor: `${proximityAction.secondaryAction.accent}99`,
+                  background: `linear-gradient(135deg, ${proximityAction.secondaryAction.accent}cc, ${proximityAction.secondaryAction.accent}66)`,
+                  boxShadow: `0 0 18px ${proximityAction.secondaryAction.accent}44`,
+                }}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{proximityAction.secondaryAction.label}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -575,17 +597,46 @@ export function HUD({
             </div>
           )}
 
-          {/* Always-available Sky View Button in White Void & 360° Chamber Overview in Sector C */}
+          {/* Always-available Sky View & Eclipse Buttons in White Void + 360° Chamber Overview in Sector C */}
           <div className="pointer-events-none mb-1 flex flex-col items-center gap-2 text-center">
             {zone === 'void' && !isInspecting && !gameMode && (
-              <button
-                type="button"
-                onClick={onToggleLookSky}
-                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-zinc-900/25 bg-white/88 px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-900 shadow-md backdrop-blur-md transition hover:bg-zinc-900 hover:text-white active:scale-95"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                <span>{skyLookActive ? 'Volver al portal' : 'Mirar al cielo'}</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleLookSky}
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] shadow-md backdrop-blur-md transition active:scale-95 ${
+                    voidEclipse
+                      ? 'border-amber-400/45 bg-zinc-950/82 text-amber-100 hover:bg-amber-500/25'
+                      : 'border-zinc-900/25 bg-white/88 text-zinc-900 hover:bg-zinc-900 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                  <span>{skyLookActive ? 'Volver al portal' : 'Mirar al cielo'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleVoidEclipse}
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] shadow-md backdrop-blur-md transition active:scale-95 ${
+                    voidEclipse
+                      ? 'border-amber-400/70 bg-amber-500/25 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)] hover:bg-amber-500/35'
+                      : 'border-zinc-900/25 bg-white/88 text-zinc-900 hover:bg-zinc-900 hover:text-amber-300'
+                  }`}
+                  title="Alternar modo Eclipse Solar en el White Void"
+                >
+                  {voidEclipse ? (
+                    <>
+                      <Sun className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Luz Solar</span>
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>Eclipse</span>
+                    </>
+                  )}
+                </button>
+              </div>
             )}
 
             {zone === 'branchC' && !isInspecting && !gameMode && (

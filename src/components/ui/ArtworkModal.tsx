@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Film, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Film, Maximize2, Sparkles, X } from 'lucide-react';
 import type { ArtworkItem } from '../../types/scene';
 import { getProceduralArtDataUrl } from '../../three/textures';
 
@@ -8,6 +8,7 @@ interface ArtworkModalProps {
   branchArtworks: ArtworkItem[];
   onClose: () => void;
   onSelectArtwork: (artwork: ArtworkItem) => void;
+  onOpenPortal: (artwork: ArtworkItem) => void;
 }
 
 export function ArtworkModal({
@@ -15,6 +16,7 @@ export function ArtworkModal({
   branchArtworks,
   onClose,
   onSelectArtwork,
+  onOpenPortal,
 }: ArtworkModalProps) {
   const [imgError, setImgError] = useState(false);
   const [videoError, setVideoError] = useState(false);
@@ -290,25 +292,45 @@ export function ArtworkModal({
 
             <p className="text-sm leading-relaxed text-zinc-300">{artwork.description}</p>
 
-            {/* Optional Project CTA Link */}
+            {/* Dimensional Portal CTA + Quick External Link */}
             {artwork.ctaUrl && artwork.ctaUrl.trim().length > 0 && (
-              <a
-                href={
-                  /^(https?:|mailto:|\/)/i.test(artwork.ctaUrl.trim())
-                    ? artwork.ctaUrl.trim()
-                    : `https://${artwork.ctaUrl.trim()}`
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 font-mono text-xs font-medium uppercase tracking-wider text-white transition hover:brightness-110"
-                style={{
-                  borderColor: `${artwork.accent}88`,
-                  backgroundColor: `${artwork.accent}26`,
-                }}
-              >
-                <span>{artwork.ctaLabel || 'Abrir sitio web'}</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              <div className="mt-5 flex items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenPortal(artwork)}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-white shadow-lg transition hover:brightness-115 active:scale-[0.98]"
+                  style={{
+                    borderColor: `${artwork.accent}aa`,
+                    background: `linear-gradient(135deg, ${artwork.accent}55, ${artwork.accent}22)`,
+                    boxShadow: `0 0 22px ${artwork.accent}33`,
+                  }}
+                >
+                  {artwork.embedInPortal ? (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {artwork.embedInPortal
+                      ? 'Entrar al Portal · Pantalla Completa'
+                      : `Portal · ${artwork.ctaLabel || 'Ver Sitio Web'}`}
+                  </span>
+                </button>
+                <a
+                  href={
+                    /^(https?:|mailto:|\/)/i.test(artwork.ctaUrl.trim())
+                      ? artwork.ctaUrl.trim()
+                      : `https://${artwork.ctaUrl.trim()}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Abrir directamente en una pestaña nueva"
+                  aria-label="Abrir directamente en una pestaña nueva"
+                  className="flex w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-zinc-200 transition hover:border-white/35 hover:bg-white/15 hover:text-white"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+              </div>
             )}
           </div>
 

@@ -32,6 +32,7 @@ import { TrainingOverlay } from './components/ui/TrainingOverlay';
 import { ArtworkModal } from './components/ui/ArtworkModal';
 import { CoreModal } from './components/ui/CoreModal';
 import { OracleModal } from './components/ui/OracleModal';
+import { WebPortalOverlay, type ActivePortalState } from './components/ui/WebPortalOverlay';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 
 const INITIAL_DOORS: Record<DoorId, boolean> = {
@@ -104,7 +105,9 @@ export default function App() {
   const [photoMode, setPhotoMode] = useState(false);
   const [autoTour, setAutoTour] = useState(false);
   const [skyLookActive, setSkyLookActive] = useState(false);
+  const [voidEclipse, setVoidEclipse] = useState(false);
   const [chamberOverview, setChamberOverview] = useState(false);
+  const [activePortal, setActivePortal] = useState<ActivePortalState | null>(null);
 
   const [trainingActive, setTrainingActive] = useState(false);
   const [trainingStep, setTrainingStep] = useState<TrainingStepId>('walk');
@@ -138,6 +141,7 @@ export default function App() {
   const dmgTimerRef = useRef<number | null>(null);
   const skyFlashTimersRef = useRef<number[]>([]);
   const lastSkyFlashRef = useRef(0);
+  const portalTimerRef = useRef<number | null>(null);
   const prevUnlockedRef = useRef(false);
   const inspectedDuringTrainingRef = useRef(false);
   const oracleGreetedRef = useRef(false);
@@ -825,10 +829,72 @@ export default function App() {
     return artworks.filter((a) => a.zone === selectedArtwork.zone && a.visible !== false);
   }, [artworks, selectedArtwork]);
 
+  const handleClosePortal = useCallback(() => {
+    if (portalTimerRef.current) {
+      window.clearTimeout(portalTimerRef.current);
+      portalTimerRef.current = null;
+    }
+    setActivePortal(null);
+  }, []);
+
+  const handleOpenPortal = useCallback((artwork: ArtworkItem) => {
+    const rawUrl = artwork.ctaUrl?.trim() ?? '';
+    if (!rawUrl) return;
+    const url = /^(https?:|mailto:|\/)/i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+
+    if (portalTimerRef.current) {
+      window.clearTimeout(portalTimerRef.current);
+      portalTimerRef.current = null;
+    }
+
+    setAutoTour(false);
+    setSelectedArtworkId(null);
+    setHoverTarget(null);
+    setInspectedIds((prev) => {
+      if (prev.has(artwork.id)) return prev;
+      const next = new Set(prev);
+      next.add(artwork.id);
+      return next;
+    });
+
+    soundEngine.playPortalWarp();
+    cameraControlRef.current?.triggerPortalWarp();
+    try {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate([20, 35, 55]);
+      }
+    } catch {
+      /* ignore */
+    }
+
+    setActivePortal({ artwork, url, phase: 'warping' });
+
+    portalTimerRef.current = window.setTimeout(() => {
+      if (artwork.embedInPortal) {
+        setActivePortal({ artwork, url, phase: 'viewer' });
+      } else {
+        const opened = window.open(url, '_blank', 'noopener,noreferrer');
+        if (opened) {
+          setActivePortal(null);
+        } else {
+          // Popup blocked on mobile/strict browsers -> clean interactive handoff card
+          setActivePortal({ artwork, url, phase: 'handoff' });
+        }
+      }
+    }, 680);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (portalTimerRef.current) window.clearTimeout(portalTimerRef.current);
+    };
+  }, []);
+
   const uiBlocking = Boolean(
     selectedArtwork ||
       inspectingCore ||
       oracleOpen ||
+      activePortal ||
       adminMode ||
       (trainingActive && trainingStep === 'done')
   );
@@ -844,7 +910,8 @@ export default function App() {
     !autoTour &&
     !selectedArtwork &&
     !inspectingCore &&
-    !oracleOpen;
+    !oracleOpen &&
+    !activePortal;
 
   // Contextual [E] / TAP proximity action
   const proximityAction = useMemo<ProximityAction | null>(() => {
@@ -915,11 +982,20 @@ export default function App() {
         const target = closest;
         const hasLink = Boolean(target.ctaUrl && target.ctaUrl.trim().length > 0);
         const isRedirect = target.clickBehavior === 'redirect' && hasLink;
+        const artAccent = zone === 'hub' ? target.accent : sections[zone].accent;
         return {
           keyHint: 'E',
-          label: isRedirect ? `Abrir web: ${target.title}` : `Inspeccionar: ${target.title}`,
-          accent: zone === 'hub' ? target.accent : sections[zone].accent,
-          execute: () => handleSelectArtwork(target),
+          label: isRedirect ? `Portal: ${target.title}` : `Inspeccionar: ${target.title}`,
+          accent: artAccent,
+          execute: () => (isRedirect ? handleOpenPortal(target) : handleSelectArtwork(target)),
+          secondaryAction:
+            hasLink && !isRedirect
+              ? {
+                  label: target.embedInPortal ? 'Portal · Pantalla Completa' : 'Entrar al Portal',
+                  accent: artAccent,
+                  execute: () => handleOpenPortal(target),
+                }
+              : undefined,
         };
       }
     }
@@ -941,6 +1017,7 @@ export default function App() {
     handleActivateDoorB,
     handleActivateDoorC,
     handleEnterHubFromVoid,
+    handleOpenPortal,
     handleSelectArtwork,
     handleSelectCore,
     identity.coreTitle,
@@ -1029,7 +1106,7 @@ export default function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (!adminMode && !selectedArtwork && !inspectingCore && e.code === 'KeyH') {
+      if (!adminMode && !selectedArtwork && !inspectingCore && !activePortal && e.code === 'KeyH') {
         e.preventDefault();
         setPhotoMode((prev) => !prev);
         return;
@@ -1057,6 +1134,7 @@ export default function App() {
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [
+    activePortal,
     adminMode,
     gameMode,
     gameState.gameOver,
@@ -1095,6 +1173,14 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleVoidEclipse = useCallback(() => {
+    setVoidEclipse((prev) => {
+      const next = !prev;
+      soundEngine.playEclipseShift(next);
+      return next;
+    });
+  }, []);
+
   const handleToggleChamberOverview = useCallback(() => {
     setAutoTour(false);
     setChamberOverview((prev) => !prev);
@@ -1118,7 +1204,11 @@ export default function App() {
   }
 
   return (
-    <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#f3f4f6]">
+    <main
+      className={`relative h-[100dvh] w-screen overflow-hidden transition-colors duration-700 ${
+        voidEclipse && zone === 'void' ? 'bg-[#080b16]' : 'bg-[#f3f4f6]'
+      }`}
+    >
       <Experience
         zone={zone}
         identity={identity}
@@ -1134,6 +1224,7 @@ export default function App() {
         selectedArtwork={selectedArtwork}
         inspectingCore={inspectingCore || oracleOpen}
         chamberOverview={chamberOverview && !gameMode && !practiceMode}
+        voidEclipse={voidEclipse}
         uiBlocking={uiBlocking}
         autoTour={autoTour}
         gameMode={gameMode}
@@ -1173,7 +1264,7 @@ export default function App() {
         unlockBannerVisible={unlockBannerVisible}
         hoverTarget={hoverTarget}
         proximityAction={gameMode || practiceMode ? null : proximityAction}
-        isInspecting={Boolean(selectedArtwork || inspectingCore || oracleOpen)}
+        isInspecting={Boolean(selectedArtwork || inspectingCore || oracleOpen || activePortal)}
         gameMode={gameMode}
         practiceMode={practiceMode}
         showGameButton={identity.showGameButton}
@@ -1195,6 +1286,7 @@ export default function App() {
           setTrainingActive(false);
           setOracleOpen(false);
           setChamberOverview(false);
+          handleClosePortal();
           openAdmin();
         }}
         onJumpZone={(z) => {
@@ -1206,6 +1298,8 @@ export default function App() {
         onLookCenter={handleLookCenter}
         skyLookActive={skyLookActive}
         onToggleLookSky={handleToggleLookSky}
+        voidEclipse={voidEclipse}
+        onToggleVoidEclipse={handleToggleVoidEclipse}
         chamberOverview={chamberOverview}
         onToggleChamberOverview={handleToggleChamberOverview}
       />
@@ -1250,7 +1344,10 @@ export default function App() {
         branchArtworks={branchArtworks}
         onClose={handleCloseArtwork}
         onSelectArtwork={handleSelectArtwork}
+        onOpenPortal={handleOpenPortal}
       />
+
+      <WebPortalOverlay portal={activePortal} onClose={handleClosePortal} />
 
       <OracleModal
         open={oracleOpen}

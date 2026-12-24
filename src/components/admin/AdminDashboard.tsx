@@ -1399,6 +1399,22 @@ export function AdminDashboard({
                         />
                       </div>
                     </div>
+
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-white/10 bg-zinc-900/50 px-3 py-2 text-xs text-zinc-300 transition hover:border-amber-400/40">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(activeArt.embedInPortal)}
+                        onChange={(e) =>
+                          onUpdateArtwork(activeArt.id, { embedInPortal: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-amber-400"
+                      />
+                      <span>
+                        <strong>Embeber en Pantalla Completa dentro del Portal</strong> (para sitios
+                        que permiten iframe; si está desactivado, el portal abre la web en pestaña
+                        nueva)
+                      </span>
+                    </label>
                   </div>
                 </div>
               )}

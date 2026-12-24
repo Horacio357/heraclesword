@@ -14,6 +14,7 @@ export interface CameraControlHandle {
   setContinuousTurn: (dir: -1 | 0 | 1) => void;
   triggerDoorRumble: () => void;
   triggerRecoil: (intensity?: number) => void;
+  triggerPortalWarp: () => void;
   resetForZone: (zone: ZoneId, progress: number, initialLateralYaw?: number) => void;
 }
 
@@ -28,6 +29,7 @@ interface CameraRigProps {
   selectedArtwork: ArtworkItem | null;
   inspectingCore: boolean;
   chamberOverview: boolean;
+  voidEclipse: boolean;
   uiBlocking: boolean;
   autoTour: boolean;
   controlRef: React.MutableRefObject<CameraControlHandle | null>;
@@ -44,6 +46,7 @@ export function CameraRig({
   selectedArtwork,
   inspectingCore,
   chamberOverview,
+  voidEclipse,
   uiBlocking,
   autoTour,
   controlRef,
@@ -84,6 +87,7 @@ export function CameraRig({
   const prevBobSin = useRef(0);
   const rumbleStrength = useRef(0);
   const recoilStrength = useRef(0);
+  const portalWarpStrength = useRef(0);
 
   const currentPos = useRef(new THREE.Vector3(0, 1.68, 17.5));
   const currentLookAt = useRef(new THREE.Vector3(0, 1.68, 0));
@@ -132,14 +136,19 @@ export function CameraRig({
 
   useEffect(() => {
     const cfg = ZONES[zone];
-    targetBgColor.current.set(cfg.bgColor);
-    targetFogColor.current.set(cfg.fogColor);
+    if (zone === 'void' && voidEclipse) {
+      targetBgColor.current.set('#080b16');
+      targetFogColor.current.set('#0d1224');
+    } else {
+      targetBgColor.current.set(cfg.bgColor);
+      targetFogColor.current.set(cfg.fogColor);
+    }
     const [minP, maxP] = getPitchLimits(zone);
     targetPitch.current = THREE.MathUtils.clamp(targetPitch.current, minP, maxP);
     if (zone !== 'void') {
       voidCrossLock.current = false;
     }
-  }, [zone]);
+  }, [zone, voidEclipse]);
 
   // Expose imperative camera controls
   useEffect(() => {
@@ -177,6 +186,10 @@ export function CameraRig({
       },
       triggerRecoil: (intensity = 1.0) => {
         recoilStrength.current = Math.min(1.6, recoilStrength.current + intensity);
+      },
+      triggerPortalWarp: () => {
+        portalWarpStrength.current = 1.0;
+        rumbleStrength.current = 1.0;
       },
       resetForZone: (_nextZone: ZoneId, progress: number, initialLateralYaw = 0) => {
         targetProgress.current = progress;
@@ -560,11 +573,16 @@ export function CameraRig({
       delta
     );
 
+    if (portalWarpStrength.current > 0.005) {
+      portalWarpStrength.current = THREE.MathUtils.damp(portalWarpStrength.current, 0, 3.8, delta);
+      targetFov += portalWarpStrength.current * 24;
+    }
+
     camera.position.copy(currentPos.current);
     camera.lookAt(currentLookAt.current);
 
     if (camera instanceof THREE.PerspectiveCamera) {
-      const nextFov = THREE.MathUtils.damp(camera.fov, targetFov, 5.0, delta);
+      const nextFov = THREE.MathUtils.damp(camera.fov, targetFov, 7.5, delta);
       if (Math.abs(nextFov - camera.fov) > 0.015) {
         camera.fov = nextFov;
         camera.updateProjectionMatrix();

@@ -640,6 +640,68 @@ class SoundEngine {
       osc.stop(now + 1.0);
     });
   }
+
+  /** Dimensional warp whoosh + crystalline chord when entering a project web portal */
+  public playPortalWarp(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+
+    // Rising sub-bass hyper-warp sweep
+    const sweep = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sweep.type = 'sine';
+    sweep.frequency.setValueAtTime(58, now);
+    sweep.frequency.exponentialRampToValueAtTime(240, now + 0.52);
+    sweep.frequency.exponentialRampToValueAtTime(96, now + 0.72);
+    sGain.gain.setValueAtTime(0.001, now);
+    sGain.gain.linearRampToValueAtTime(0.22, now + 0.25);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+    sweep.connect(sGain);
+    sGain.connect(this.masterGain);
+    sweep.start(now);
+    sweep.stop(now + 0.78);
+
+    // Shimmering portal ring harmonics
+    [330, 495, 660, 990].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const start = now + idx * 0.06;
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, start + 0.45);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.065, start + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.62);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(start);
+      osc.stop(start + 0.65);
+    });
+  }
+
+  /** Atmospheric resonant shift when toggling Void Solar Eclipse mode */
+  public playEclipseShift(toEclipse: boolean): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(toEclipse ? 196 : 110, now);
+    osc.frequency.exponentialRampToValueAtTime(toEclipse ? 73.4 : 293.6, now + 0.75);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.95);
+  }
 }
 
 export const soundEngine = new SoundEngine();

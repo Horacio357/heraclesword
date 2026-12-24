@@ -36,3 +36,40 @@
 .animate-scroll-hint {
   animation: subtlePulse 2.2s ease-in-out infinite;
 }
+
+@keyframes portalRingExpand {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(0deg);
+  }
+  35% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.8) rotate(110deg);
+  }
+}
+
+@keyframes portalFlash {
+  0% {
+    opacity: 0;
+  }
+  58% {
+    opacity: 0.15;
+  }
+  84% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-portal-ring {
+  animation: portalRingExpand 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-portal-flash {
+  animation: portalFlash 0.74s ease-out forwards;
+}

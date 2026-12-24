@@ -81,6 +81,8 @@ export interface ArtworkItem {
   /** Optional external project CTA / redirect URL */
   ctaLabel?: string;
   ctaUrl?: string;
+  /** When true, opens ctaUrl inside the full-screen in-app portal iframe (for iframe-compatible sites) */
+  embedInPortal?: boolean;
   proceduralVariant: ProceduralArtVariant;
   position: [number, number, number];
   rotation: [number, number, number];
@@ -142,6 +144,11 @@ export interface ProximityAction {
   label: string;
   accent: string;
   execute: () => void;
+  secondaryAction?: {
+    label: string;
+    accent: string;
+    execute: () => void;
+  };
 }
 
 export interface PlayerTelemetry {

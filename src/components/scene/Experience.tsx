@@ -37,6 +37,7 @@ interface ExperienceProps {
   selectedArtwork: ArtworkItem | null;
   inspectingCore: boolean;
   chamberOverview: boolean;
+  voidEclipse: boolean;
   uiBlocking: boolean;
   autoTour: boolean;
   gameMode: boolean;
@@ -80,6 +81,7 @@ export function Experience({
   selectedArtwork,
   inspectingCore,
   chamberOverview,
+  voidEclipse,
   uiBlocking,
   autoTour,
   gameMode,
@@ -128,6 +130,7 @@ export function Experience({
   const branchCActive = zone === 'branchC' || (zone === 'hub' && doorsOpen['hub-to-c']);
 
   const targetDpr = highFx ? Math.max(1, maxDpr * adaptiveScale) : Math.min(maxDpr, 1.5);
+  const voidDaylight = zone === 'void' && !voidEclipse;
 
   return (
     <Canvas
@@ -149,7 +152,7 @@ export function Experience({
       />
 
       {/* Baked once on startup (resolution=64, frames=1): zero per-frame cost metallic specular reflections */}
-      <Environment resolution={64} frames={1} environmentIntensity={zone === 'void' ? 0.55 : 0.42}>
+      <Environment resolution={64} frames={1} environmentIntensity={voidDaylight ? 0.55 : 0.42}>
         <Lightformer
           form="rect"
           intensity={2.2}
@@ -177,12 +180,12 @@ export function Experience({
       </Environment>
 
       {/* Clean baseline ambient/hemisphere fill */}
-      <ambientLight intensity={zone === 'void' ? 0.85 : 0.42} />
+      <ambientLight intensity={voidDaylight ? 0.85 : 0.42} />
       <hemisphereLight
         args={[
-          zone === 'void' ? '#ffffff' : '#dce6f2',
-          zone === 'void' ? '#d4d8df' : '#1b1d22',
-          zone === 'void' ? 0.65 : 0.45,
+          voidDaylight ? '#ffffff' : '#dce6f2',
+          voidDaylight ? '#d4d8df' : '#1b1d22',
+          voidDaylight ? 0.65 : 0.45,
         ]}
       />
 
@@ -191,6 +194,7 @@ export function Experience({
         selectedArtwork={selectedArtwork}
         inspectingCore={inspectingCore}
         chamberOverview={chamberOverview}
+        voidEclipse={voidEclipse}
         uiBlocking={uiBlocking}
         autoTour={autoTour}
         controlRef={cameraControlRef}
@@ -208,6 +212,7 @@ export function Experience({
         doorOpen={doorsOpen['void-entry']}
         active={voidActive}
         gameMode={gameMode || practiceMode}
+        voidEclipse={voidEclipse}
         skyFlashPulse={skyFlashPulse}
         onDoorOpenPulse={handleDoorOpenPulse}
         onEnterHub={onEnterHubFromVoid}
